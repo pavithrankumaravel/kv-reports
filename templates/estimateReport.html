@@ -31,12 +31,16 @@
         .report-card-heading { display:flex; align-items:center; gap:15px; padding:17px 22px; border-bottom:1px solid var(--line); background:linear-gradient(110deg,#fffdf8,var(--accent-soft)); }
         .report-card-heading h2 { margin:0; font-size:16px; font-weight:750; }
         .report-card-heading p { margin:4px 0 0; color:var(--muted); font-size:12px; }
+        .cutoff-summary-button { margin-left:auto; min-height:40px; padding:9px 14px; border:1px solid var(--accent-border); border-radius:8px; background:#fff; color:var(--accent-dark); font-size:13px; font-weight:750; cursor:pointer; }
+        .cutoff-summary-button:hover { background:var(--accent-soft); }
         .report-card-body { padding:20px 22px 22px; }
         .report-toolbar { display:grid; grid-template-columns:minmax(250px,1fr) minmax(250px,1fr) auto minmax(170px,1fr); align-items:end; gap:14px; margin-bottom:20px; }
-        .filter-range { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+        body.gold-report .report-toolbar { grid-template-columns:minmax(0,2fr) minmax(0,2fr) minmax(135px,1fr) auto minmax(150px,1fr); }
+        .filter-range { display:grid; min-width:0; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+        .filter-field { min-width:0; }
         .filter-field label { display:block; margin-bottom:6px; color:#465266; font-size:12px; font-weight:700; }
-        .filter-field input { width:100%; min-height:43px; padding:9px 11px; border:1px solid #dce2e8; border-radius:8px; background:#fff; color:var(--ink); font:14px inherit; }
-        .filter-field input:focus { outline:0; border-color:var(--accent); box-shadow:0 0 0 .2rem color-mix(in srgb,var(--accent) 12%,transparent); }
+        .filter-field input, .filter-field select { display:block; width:100%; min-width:0; min-height:43px; padding:9px 11px; border:1px solid #dce2e8; border-radius:8px; background:#fff; color:var(--ink); font:14px inherit; }
+        .filter-field input:focus, .filter-field select:focus { outline:0; border-color:var(--accent); box-shadow:0 0 0 .2rem color-mix(in srgb,var(--accent) 12%,transparent); }
         .filter-actions { display:flex; gap:9px; }
         .filter-actions button { min-height:43px; padding:10px 15px; border:1px solid transparent; border-radius:8px; font-size:13px; font-weight:750; white-space:nowrap; cursor:pointer; }
         #searchButton { background:var(--accent); color:#fff; }
@@ -46,8 +50,10 @@
         .report-status { min-height:18px; color:var(--muted); font-size:12px; text-align:right; }
         .report-status.is-error { color:#b42318; }
         .table-wrap { overflow-x:auto; }
-        #estimateTable { width:100% !important; border-collapse:collapse !important; }
-        #estimateTable th, #estimateTable td { white-space:nowrap; vertical-align:middle; }
+        #estimateTable { border-collapse:collapse !important; }
+        #estimateTable th, #estimateTable td { vertical-align:middle; }
+        #estimateTable th { white-space:nowrap; }
+        #estimateTable td { white-space:nowrap; }
         #estimateTable thead th { padding:11px 12px; border-bottom:1px solid var(--line); background:var(--accent-soft); color:#465266; font-size:12px; }
         #estimateTable tbody td { padding:10px 12px; font-size:13px; }
         #estimateTable tbody tr:hover { background:#fcfaf6; }
@@ -72,6 +78,29 @@
         .edit-form .form-control:focus, .edit-form .form-select:focus { border-color:var(--accent); box-shadow:0 0 0 .2rem color-mix(in srgb,var(--accent) 12%,transparent); }
         .edit-form button { min-height:40px; border-radius:8px; font-size:13px; font-weight:700; }
         .edit-form button[type="submit"] { border-color:var(--accent); background:var(--accent); }
+        .cutoff-summary-dialog { width:min(1100px,96vw); max-height:90vh; padding:0; overflow:auto; border:1px solid var(--line); border-radius:14px; background:#fff; box-shadow:0 24px 70px #10182740; }
+        .cutoff-summary-dialog::backdrop { background:#15203380; backdrop-filter:blur(3px); }
+        .cutoff-summary-content { padding:22px; }
+        .cutoff-summary-content h2 { color:var(--ink); font-size:20px; font-weight:750; }
+        .cutoff-summary-section { margin-top:20px; }
+        .cutoff-summary-section h3 { margin-bottom:9px; color:var(--accent-dark); font-size:14px; font-weight:750; }
+        .cutoff-summary-table-wrap { overflow-x:auto; }
+        .cutoff-summary-table { min-width:850px; margin:0; }
+        .cutoff-export-sheet { width:1100px; max-width:100%; padding:30px; border:1px solid #e6eaf0; border-radius:16px; background:#f5f7fa; color:#1d2a3b; font-family:Inter,"Segoe UI",Arial,sans-serif; }
+        .cutoff-export-header { display:flex; justify-content:space-between; align-items:center; gap:24px; padding:0 0 22px; border-bottom:2px solid #e3e8ef; }
+        .cutoff-export-kicker { margin:0 0 7px; color:#a97822; font-size:11px; font-weight:800; letter-spacing:.16em; text-transform:uppercase; }
+        .cutoff-export-header h2 { margin:0; color:#1d2a3b; font-size:26px; font-weight:800; }
+        .cutoff-export-date { margin:7px 0 0; color:#66758a; font-size:14px; }
+        .cutoff-export-badge { flex:0 0 auto; padding:9px 13px; border:1px solid #eadfc8; border-radius:999px; background:#fffaf0; color:#805b1c; font-size:12px; font-weight:750; }
+        .cutoff-export-section { margin-top:20px; padding:18px; border:1px solid #e3e8ef; border-radius:12px; background:#fff; box-shadow:0 3px 10px #1d2a3b08; }
+        .cutoff-export-section h3 { margin:0; color:#1d2a3b; font-size:16px; font-weight:750; }
+        .cutoff-export-section-heading { display:flex; align-items:center; gap:12px; margin-bottom:14px; }
+        .cutoff-export-index { display:grid; width:30px; height:30px; flex:0 0 30px; place-items:center; border-radius:9px; background:#f7efdf; color:#946719; font-size:12px; font-weight:800; }
+        .cutoff-export-caption { margin:0 0 3px; color:#8a96a6; font-size:10px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; }
+        .cutoff-export-table { width:100%; min-width:0; table-layout:fixed; border-color:#e2e7ee; }
+        .cutoff-export-table th { padding:11px 9px; border-color:#e2e7ee; background:#f3f6fa; color:#435168; font-size:11px; line-height:1.35; vertical-align:bottom; }
+        .cutoff-export-table td { padding:12px 9px; border-color:#e2e7ee; color:#1d2a3b; font-size:13px; font-variant-numeric:tabular-nums; font-weight:700; }
+        .cutoff-export-table tbody tr { background:#fff; }
         @media(max-width:1000px) {
             .report-toolbar { grid-template-columns:repeat(2,minmax(0,1fr)); }
             .report-status { align-self:center; text-align:left; }
@@ -103,7 +132,7 @@
     </header>
     <main class="report-shell">
         <section class="report-card">
-            <div class="report-card-heading"><div><h2>Estimate records</h2><p>Filter by date and time, then export, edit, or print.</p></div></div>
+            <div class="report-card-heading"><div><h2>Estimate records</h2><p>Filter by date and time, then export, edit, or print.</p></div>{% if reportTheme == "gold" %}<button type="button" class="cutoff-summary-button" id="cutoffSummaryButton">Cut-Off Totals</button>{% endif %}</div>
             <div class="report-card-body">
                 <div class="report-toolbar" role="search">
                     <div class="filter-range">
@@ -114,6 +143,9 @@
                         <div class="filter-field"><label for="toDate">To Date</label><input type="date" id="toDate"></div>
                         <div class="filter-field"><label for="toTime">To Time</label><input type="time" id="toTime" step="1"></div>
                     </div>
+                    {% if reportTheme == "gold" %}
+                    <div class="filter-field"><label for="cutoffTypeFilter">Cut-Off</label><select id="cutoffTypeFilter"><option value="All" selected>All</option><option value="First Cut-Off">First Cut-Off</option><option value="Second Cut-Off">Second Cut-Off</option></select></div>
+                    {% endif %}
                     <div class="filter-actions">
                         <button type="button" id="searchButton">Search</button>
                         <button type="button" id="clearButton">Clear Filters</button>
@@ -154,6 +186,26 @@
         </form>
     </dialog>
 
+    {% if reportTheme == "gold" %}
+    <dialog id="cutoffSummaryDialog" class="cutoff-summary-dialog" aria-labelledby="cutoffSummaryTitle">
+        <div class="cutoff-summary-content">
+            <div class="d-flex justify-content-end gap-2 mb-3" data-html2canvas-ignore="true">
+                <button type="button" class="btn btn-primary" id="downloadCutoffSummary">Download PNG</button>
+                <button type="button" class="btn btn-outline-secondary" id="closeCutoffSummary">Close</button>
+            </div>
+            <div id="cutoffSummaryCapture" class="cutoff-export-sheet">
+                <header class="cutoff-export-header">
+                    <div><p class="cutoff-export-kicker">KV Reports · Office Tools</p><h2 id="cutoffSummaryTitle">Daily Cut-Off Summary</h2><p id="cutoffSummaryDate" class="cutoff-export-date"></p></div>
+                    <span class="cutoff-export-badge">Gold Estimates</span>
+                </header>
+                <section class="cutoff-summary-section cutoff-export-section"><div class="cutoff-export-section-heading"><span class="cutoff-export-index">01</span><div><p class="cutoff-export-caption">Previous day</p><h3>Second Cut-Off</h3></div></div><div id="previousSecondCutoffTotals"></div></section>
+                <section class="cutoff-summary-section cutoff-export-section"><div class="cutoff-export-section-heading"><span class="cutoff-export-index">02</span><div><p class="cutoff-export-caption">Current day</p><h3>First Cut-Off</h3></div></div><div id="currentFirstCutoffTotals"></div></section>
+            </div>
+            <div id="cutoffSummaryStatus" class="mt-3 text-secondary" role="status" aria-live="polite" data-html2canvas-ignore="true"></div>
+        </div>
+    </dialog>
+    {% endif %}
+
     {{ apiUrl|json_script:"estimate-api-url" }}
     {{ columns|json_script:"estimate-columns" }}
     {{ editFields|json_script:"estimate-edit-fields" }}
@@ -164,6 +216,7 @@
     <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.html5.min.js"></script>
     <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.print.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script>
         const apiUrl = JSON.parse(document.getElementById("estimate-api-url").textContent);
         const columns = JSON.parse(document.getElementById("estimate-columns").textContent);
@@ -231,6 +284,7 @@
             const fromTime = document.getElementById("fromTime").value;
             const toDate = document.getElementById("toDate").value;
             const toTime = document.getElementById("toTime").value;
+            const cutoffFilter = document.getElementById("cutoffTypeFilter");
             if (fromTime && !fromDate) {
                 showStatus("Select From Date when using From Time.", true);
                 return;
@@ -249,6 +303,7 @@
             if (fromTime) query.set("fromTime", fromTime);
             if (toDate) query.set("toDate", toDate);
             if (toTime) query.set("toTime", toTime);
+            if (cutoffFilter && cutoffFilter.value !== "All") query.set("cutoffType", cutoffFilter.value);
             showStatus("Loading report…");
             try {
                 const response = await fetch(`${apiUrl}?${query}`, {headers: {"Accept": "application/json"}});
@@ -289,6 +344,7 @@
                     }));
                 });
                 table.draw();
+                table.columns.adjust().draw(false);
                 showStatus(`${payload.results.length} estimate(s) loaded.`);
             } catch (error) {
                 table.clear().draw();
@@ -297,6 +353,114 @@
         }
 
         document.getElementById("searchButton").addEventListener("click", loadReport);
+        document.getElementById("cutoffTypeFilter")?.addEventListener("change", loadReport);
+
+        const cutoffSummaryButton = document.getElementById("cutoffSummaryButton");
+        if (cutoffSummaryButton) {
+            const cutoffSummaryDialog = document.getElementById("cutoffSummaryDialog");
+            const cutoffSummaryStatus = document.getElementById("cutoffSummaryStatus");
+            const downloadCutoffSummaryButton = document.getElementById("downloadCutoffSummary");
+            document.getElementById("closeCutoffSummary").addEventListener("click", () => cutoffSummaryDialog.close());
+
+            downloadCutoffSummaryButton.addEventListener("click", async () => {
+                const capture = document.getElementById("cutoffSummaryCapture");
+                if (typeof window.html2canvas !== "function") {
+                    cutoffSummaryStatus.textContent = "The image export library could not be loaded. Refresh the page and try again.";
+                    cutoffSummaryStatus.classList.add("text-danger");
+                    return;
+                }
+                downloadCutoffSummaryButton.disabled = true;
+                cutoffSummaryStatus.textContent = "Preparing PNG image…";
+                cutoffSummaryStatus.classList.remove("text-danger");
+                try {
+                    const canvas = await window.html2canvas(capture, {
+                        backgroundColor: "#ffffff",
+                        scale: 2,
+                        useCORS: true
+                    });
+                    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+                    if (!blob) throw new Error("The PNG image could not be created.");
+                    const imageUrl = URL.createObjectURL(blob);
+                    const downloadLink = document.createElement("a");
+                    downloadLink.href = imageUrl;
+                    downloadLink.download = `gold-estimate-cutoff-totals-${document.getElementById("cutoffSummaryDate").textContent.split(": ").pop()}.png`;
+                    document.body.appendChild(downloadLink);
+                    downloadLink.click();
+                    downloadLink.remove();
+                    window.setTimeout(() => URL.revokeObjectURL(imageUrl), 1000);
+                    cutoffSummaryStatus.textContent = "PNG downloaded.";
+                } catch (error) {
+                    cutoffSummaryStatus.textContent = `Could not download the PNG: ${error.message}`;
+                    cutoffSummaryStatus.classList.add("text-danger");
+                } finally {
+                    downloadCutoffSummaryButton.disabled = false;
+                }
+            });
+
+            function dateInKolkata(date) {
+                const parts = new Intl.DateTimeFormat("en-CA", {
+                    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+                }).formatToParts(date);
+                const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+                return `${values.year}-${values.month}-${values.day}`;
+            }
+
+            function renderCutoffTotals(containerId, summary) {
+                const container = document.getElementById(containerId);
+                container.replaceChildren();
+                const wrap = document.createElement("div");
+                wrap.className = "cutoff-summary-table-wrap";
+                const tableElement = document.createElement("table");
+                tableElement.className = "table table-bordered cutoff-summary-table cutoff-export-table";
+                const thead = document.createElement("thead");
+                const headerRow = document.createElement("tr");
+                totalColumns.forEach(column => {
+                    const th = document.createElement("th");
+                    th.textContent = column.label;
+                    headerRow.appendChild(th);
+                });
+                thead.appendChild(headerRow);
+                const tbody = document.createElement("tbody");
+                const row = document.createElement("tr");
+                totalColumns.forEach(column => {
+                    const td = document.createElement("td");
+                    const value = Number(summary.totals[column.key] ?? 0);
+                    td.textContent = Number.isFinite(value) ? value.toFixed(column.decimals ?? 2) : "0.00";
+                    row.appendChild(td);
+                });
+                tbody.appendChild(row);
+                tableElement.append(thead, tbody);
+                wrap.appendChild(tableElement);
+                container.appendChild(wrap);
+                container.closest(".cutoff-summary-section").querySelector("h3").textContent =
+                    `${summary.date} — ${summary.cutoffType === "Second Cut-Off" ? "Second" : "First"} Cut-Off`;
+            }
+
+            cutoffSummaryButton.addEventListener("click", async () => {
+                const currentDate = dateInKolkata(new Date());
+                const query = new URLSearchParams({summaryDate: currentDate});
+                cutoffSummaryDialog.showModal();
+                document.getElementById("cutoffSummaryDate").textContent = `Current reporting date: ${currentDate}`;
+                cutoffSummaryStatus.textContent = "Calculating totals…";
+                cutoffSummaryStatus.classList.remove("text-danger");
+                document.getElementById("previousSecondCutoffTotals").replaceChildren();
+                document.getElementById("currentFirstCutoffTotals").replaceChildren();
+                cutoffSummaryButton.disabled = true;
+                try {
+                    const response = await fetch(`${apiUrl}?${query}`, {headers: {"Accept": "application/json"}});
+                    const payload = await response.json();
+                    if (!response.ok) throw new Error(payload.detail || "Could not load Cut-Off totals.");
+                    renderCutoffTotals("previousSecondCutoffTotals", payload.cutoffSummary.previousSecond);
+                    renderCutoffTotals("currentFirstCutoffTotals", payload.cutoffSummary.currentFirst);
+                    cutoffSummaryStatus.textContent = "Totals use the Gold Estimate Report columns and include entries for each Cut-Off date and type.";
+                } catch (error) {
+                    cutoffSummaryStatus.textContent = error.message;
+                    cutoffSummaryStatus.classList.add("text-danger");
+                } finally {
+                    cutoffSummaryButton.disabled = false;
+                }
+            });
+        }
 
         const editDialog = document.getElementById("editDialog");
         const editFieldsContainer = document.getElementById("editFields");
@@ -405,6 +569,8 @@
             document.getElementById("fromTime").value = "";
             document.getElementById("toDate").value = "";
             document.getElementById("toTime").value = "";
+            const cutoffFilter = document.getElementById("cutoffTypeFilter");
+            if (cutoffFilter) cutoffFilter.value = "All";
             loadReport();
         });
         loadReport();

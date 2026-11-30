@@ -81,6 +81,7 @@
                     {% csrf_token %}
                     <div class="fields">
                         <div class="section-title">Estimate details</div>
+                        <div class="field"><label for="cutoffType">Cut-Off</label><select id="cutoffType" required><option value="First Cut-Off" selected>First Cut-Off</option><option value="Second Cut-Off">Second Cut-Off</option></select></div>
                         <div class="field"><label for="kPadNo">K Pad No.</label><input id="kPadNo" maxlength="50" autocomplete="off" required></div>
                         <div class="product-picker" id="productPicker">
                             <label for="productPickerToggle">Product</label>
@@ -247,6 +248,7 @@
                 date: localDate.slice(0, 10),
                 time: [now.getHours(), now.getMinutes(), now.getSeconds()].map(value => String(value).padStart(2, "0")).join(":"),
                 kPadNo: document.getElementById("kPadNo").value.trim().toUpperCase(),
+                cutoffType: document.getElementById("cutoffType").value,
                 products,
                 invoiceAmount: number("invoiceAmount"), gst: number("gst"),
                 rAmount: number("rAmount"), oldGoldPayment: number("oldGoldPayment"),

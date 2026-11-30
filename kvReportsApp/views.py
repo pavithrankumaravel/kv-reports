@@ -1598,6 +1598,7 @@ def goldEstimateReport(request):
     columns = [
         {"label": "Date", "key": "date"}, {"label": "Time", "key": "time", "format": "time12"},
         {"label": "K Pad No.", "key": "kPadNo"}, {"label": "Item", "key": "item"},
+        {"label": "Cut-Off", "key": "cutoffType"},
         {"label": "Product Weight", "key": "productWeight"},
         {"label": "Owner Less Wastage (%)", "key": "ownerLessWastage"},
         {"label": "Owner Less Amount Deduction", "key": "ownerLessAmountDeduction"},
@@ -1623,6 +1624,7 @@ def goldEstimateReport(request):
         {"label": "Time", "key": "time", "type": "time", "step": "1"},
         {"label": "K Pad No.", "key": "kPadNo", "type": "text"},
         {"label": "Item", "key": "item", "type": "select", "options": item_choices},
+        {"label": "Cut-Off", "key": "cutoffType", "type": "select", "options": ["First Cut-Off", "Second Cut-Off"]},
         {"label": "Product Weight", "key": "productWeight", "type": "number", "step": "0.001"},
         {"label": "Owner Less Wastage (%)", "key": "ownerLessWastage", "type": "number", "step": "0.0001"},
         {"label": "Owner Less Amount Deduction", "key": "ownerLessAmountDeduction", "type": "number", "step": "0.01"},

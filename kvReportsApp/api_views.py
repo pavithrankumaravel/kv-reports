@@ -4,6 +4,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from decimal import Decimal, ROUND_HALF_UP
+from datetime import timedelta
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -17,6 +18,7 @@ from .serializers import (
     AdminTimeSheetUpdateSerializer,
     EmployeeTimeSheetInputSerializer,
     EstimateDateRangeSerializer,
+    GoldEstimateReportFilterSerializer,
     GoldEstimateInputSerializer,
     GoldEstimateMultipleInputSerializer,
     GoldEstimateRecordSerializer,
@@ -225,37 +227,89 @@ class GoldEstimateAPI(APIView):
     def get(self, request, estimate_id=None):
         if estimate_id is not None:
             return Response({"detail": "Method not allowed."}, status=405)
-        date_filter = EstimateDateRangeSerializer(data=request.query_params)
+        date_filter = GoldEstimateReportFilterSerializer(data=request.query_params)
         date_filter.is_valid(raise_exception=True)
         date_values = date_filter.validated_data
         where_clause, params = _estimate_range_sql(date_values)
+        cutoff_type = date_values.get("cutoffType")
+        if cutoff_type:
+            where_clause += " AND CutoffType = %s" if where_clause else "WHERE CutoffType = %s"
+            params.append(cutoff_type)
+        summary_date = date_values.get("summaryDate")
         columns = (
-            "GoldEstimateID, EstimateDate, EstimateTime, KPadNo, Item, ProductWeight, "
+            "GoldEstimateID, EstimateDate, EstimateTime, KPadNo, Item, ProductWeight, CutoffType, "
             "OwnerLessWastage, OwnerLessAmountDeduction, GoldRate, OwnerLessAmount, "
             "OwnerLessDifference, InvoiceAmount, GST, "
             "RAmount, OldGoldPayment, CashReceived, DigitalPayment, ChitAmount, OldOrnament, "
             "OldKDye, OldOtherDye, OldValue, Hude, BalancePaid, LessAmount, Remarks"
         )
+        rows = []
+        summary_rows = []
         try:
             with connections["custom_report"].cursor() as cursor:
-                cursor.execute(f"""
-                    SELECT TOP (2000) {columns}
-                    FROM CustomReport.dbo.GoldEstimate
-                    {where_clause}
-                    ORDER BY EstimateDate DESC, GoldEstimateID DESC
-                """, params)
-                rows = cursor.fetchall()
+                if not summary_date:
+                    cursor.execute(f"""
+                        SELECT TOP (2000) {columns}
+                        FROM CustomReport.dbo.GoldEstimate
+                        {where_clause}
+                        ORDER BY EstimateDate DESC, GoldEstimateID DESC
+                    """, params)
+                    rows = cursor.fetchall()
+                if summary_date:
+                    previous_date = summary_date - timedelta(days=1)
+                    cursor.execute("""
+                        SELECT EstimateDate, CutoffType,
+                            CAST(COALESCE(SUM(RAmount), 0) AS DECIMAL(18,2)) AS rAmount,
+                            CAST(COALESCE(SUM(OldGoldPayment), 0) AS DECIMAL(18,2)) AS oldGoldPayment,
+                            CAST(COALESCE(SUM(DigitalPayment), 0) AS DECIMAL(18,2)) AS digitalPayment,
+                            CAST(COALESCE(SUM(ChitAmount), 0) AS DECIMAL(18,2)) AS chitAmount,
+                            CAST(COALESCE(SUM(OldOrnament), 0) AS DECIMAL(18,3)) AS oldOrnament,
+                            CAST(COALESCE(SUM(OldKDye), 0) AS DECIMAL(18,3)) AS oldKDye,
+                            CAST(COALESCE(SUM(OldOtherDye), 0) AS DECIMAL(18,3)) AS oldOtherDye,
+                            CAST(COALESCE(SUM(OldValue), 0) AS DECIMAL(18,2)) AS oldValue
+                        FROM CustomReport.dbo.GoldEstimate
+                        WHERE (EstimateDate = %s AND CutoffType = %s)
+                           OR (EstimateDate = %s AND CutoffType = %s)
+                        GROUP BY EstimateDate, CutoffType
+                    """, [previous_date, "Second Cut-Off", summary_date, "First Cut-Off"])
+                    summary_rows = cursor.fetchall()
         except DatabaseError:
             return Response({"detail": "Could not read CustomReport.dbo.GoldEstimate. Check the table and Django server log."}, status=503)
         keys = (
-            "id", "date", "time", "kPadNo", "item", "productWeight", "ownerLessWastage",
+            "id", "date", "time", "kPadNo", "item", "productWeight", "cutoffType", "ownerLessWastage",
             "ownerLessAmountDeduction", "goldRate", "ownerLessAmount", "ownerLessDifference",
             "invoiceAmount", "gst", "rAmount",
             "oldGoldPayment", "cashReceived", "digitalPayment", "chitAmount", "oldOrnament",
             "oldKDye", "oldOtherDye", "oldValue", "hude", "balancePaid", "lessAmount", "remarks",
         )
         records = [dict(zip(keys, row)) for row in rows]
-        return Response({"results": GoldEstimateRecordSerializer(records, many=True).data})
+        response_data = {} if summary_date else {"results": GoldEstimateRecordSerializer(records, many=True).data}
+        if summary_date:
+            total_fields = (
+                ("rAmount", 2), ("oldGoldPayment", 2), ("digitalPayment", 2), ("chitAmount", 2),
+                ("oldOrnament", 3), ("oldKDye", 3), ("oldOtherDye", 3), ("oldValue", 2),
+            )
+            zero_totals = {field: f"{0:.{places}f}" for field, places in total_fields}
+            totals_by_group = {}
+            for summary_row in summary_rows:
+                group_date, group_type, *values = summary_row
+                totals_by_group[(group_date, group_type)] = {
+                    field: format(Decimal(value or 0), f".{places}f")
+                    for (field, places), value in zip(total_fields, values)
+                }
+            response_data["cutoffSummary"] = {
+                "previousSecond": {
+                    "date": previous_date.isoformat(),
+                    "cutoffType": "Second Cut-Off",
+                    "totals": totals_by_group.get((previous_date, "Second Cut-Off"), zero_totals),
+                },
+                "currentFirst": {
+                    "date": summary_date.isoformat(),
+                    "cutoffType": "First Cut-Off",
+                    "totals": totals_by_group.get((summary_date, "First Cut-Off"), zero_totals),
+                },
+            }
+        return Response(response_data)
 
     def post(self, request, estimate_id=None):
         if estimate_id is not None:
@@ -266,6 +320,7 @@ class GoldEstimateAPI(APIView):
         hude, balance_paid, less_amount, owner_less_amount, owner_less_difference = _gold_estimate_less_values(values)
         params = [
             values["date"], values["time"], hude, values["kPadNo"].strip().upper(), values["item"],
+            values["cutoffType"],
             values["productWeight"], values["ownerLessWastage"],
             values["ownerLessAmountDeduction"], values["goldRate"],
             owner_less_amount, owner_less_difference,
@@ -277,16 +332,16 @@ class GoldEstimateAPI(APIView):
         with connections["custom_report"].cursor() as cursor:
             cursor.execute("""
                 INSERT INTO CustomReport.dbo.GoldEstimate
-                    (EstimateDate, EstimateTime, Hude, KPadNo, Item, ProductWeight,
+                    (EstimateDate, EstimateTime, Hude, KPadNo, Item, CutoffType, ProductWeight,
                      OwnerLessWastage, OwnerLessAmountDeduction, GoldRate, OwnerLessAmount,
                      OwnerLessDifference, InvoiceAmount, GST,
                      RAmount, OldGoldPayment, CashReceived, DigitalPayment, ChitAmount,
                      OldOrnament, OldKDye, OldOtherDye, OldValue, Remarks, BalancePaid, LessAmount)
                 OUTPUT INSERTED.GoldEstimateID
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """, params)
             estimate_id = cursor.fetchone()[0]
-        return Response({"status": "success", "id": estimate_id}, status=201)
+        return Response({"status": "success", "id": estimate_id, "cutoffType": values["cutoffType"]}, status=201)
 
     def put(self, request, estimate_id=None):
         if estimate_id is None:
@@ -299,6 +354,7 @@ class GoldEstimateAPI(APIView):
         hude, balance_paid, less_amount, owner_less_amount, owner_less_difference = _gold_estimate_less_values(values)
         params = [
             values["date"], values["time"], hude, values["kPadNo"].strip().upper(), values["item"],
+            values["cutoffType"],
             values["productWeight"], values["ownerLessWastage"],
             values["ownerLessAmountDeduction"], values["goldRate"],
             owner_less_amount, owner_less_difference,
@@ -311,7 +367,7 @@ class GoldEstimateAPI(APIView):
             cursor.execute("""
                 UPDATE CustomReport.dbo.GoldEstimate
                 SET EstimateDate = %s, EstimateTime = %s, Hude = %s, KPadNo = %s, Item = %s,
-                    ProductWeight = %s, OwnerLessWastage = %s,
+                    CutoffType = %s, ProductWeight = %s, OwnerLessWastage = %s,
                     OwnerLessAmountDeduction = %s, GoldRate = %s,
                     OwnerLessAmount = %s, OwnerLessDifference = %s,
                     InvoiceAmount = %s, GST = %s, RAmount = %s, OldGoldPayment = %s,
@@ -324,7 +380,7 @@ class GoldEstimateAPI(APIView):
             row = cursor.fetchone()
         if not row:
             return Response({"detail": "Gold estimate not found."}, status=404)
-        return Response({"status": "success", "id": row[0]})
+        return Response({"status": "success", "id": row[0], "cutoffType": values["cutoffType"]})
 
     def delete(self, request, estimate_id=None):
         if estimate_id is None:
@@ -357,6 +413,7 @@ class GoldEstimateMultipleAPI(APIView):
         less_amount = (values["invoiceAmount"] + values["gst"]) - (hude - values["oldGoldPayment"])
         params = [
             values["date"], values["time"], hude, values["kPadNo"].strip().upper(), item,
+            values["cutoffType"],
             None, None, None, None, None, None,
             values["invoiceAmount"], values["gst"], values["rAmount"],
             values["oldGoldPayment"], values["cashReceived"], values["digitalPayment"],
@@ -369,18 +426,19 @@ class GoldEstimateMultipleAPI(APIView):
             with connections["custom_report"].cursor() as cursor:
                 cursor.execute("""
                     INSERT INTO CustomReport.dbo.GoldEstimate
-                        (EstimateDate, EstimateTime, Hude, KPadNo, Item, ProductWeight,
+                        (EstimateDate, EstimateTime, Hude, KPadNo, Item, CutoffType, ProductWeight,
                          OwnerLessWastage, OwnerLessAmountDeduction, GoldRate, OwnerLessAmount,
                          OwnerLessDifference, InvoiceAmount, GST, RAmount, OldGoldPayment,
                          CashReceived, DigitalPayment, ChitAmount, OldOrnament, OldKDye,
                          OldOtherDye, OldValue, Remarks, BalancePaid, LessAmount)
                     OUTPUT INSERTED.GoldEstimateID
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                             %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """, params)
                 estimate_id = cursor.fetchone()[0]
 
-        return Response({"status": "success", "id": estimate_id, "ids": [estimate_id], "item": item}, status=201)
+        return Response({"status": "success", "id": estimate_id, "ids": [estimate_id], "item": item,
+                         "cutoffType": values["cutoffType"]}, status=201)
 
 
 @method_decorator(csrf_protect, name="dispatch")

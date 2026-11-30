@@ -83,6 +83,7 @@
                     <input type="hidden" id="hudeInput" name="Hude" value="">
                     <div class="gold-fields">
                         <div class="gold-section-title">Estimate details</div>
+                        <div class="gold-field"><label for="cutoffType">Cut-Off</label><select id="cutoffType" name="Cut-Off" required><option value="First Cut-Off" selected>First Cut-Off</option><option value="Second Cut-Off">Second Cut-Off</option></select></div>
                         <div class="gold-field"><label for="est3">K Pad No.</label><input type="text" id="est3" name="K Pad No" autocomplete="off"></div>
                         <div class="gold-field"><label for="est1">Product</label><select name="Item" id="est1"><option value="">Select Product</option><option value="Bangle">Bangle</option><option value="Bracelet">Bracelet</option><option value="Chain">Chain</option><option value="Coin">Gold Coin</option><option value="Dollar">Dollar</option><option value="Ring">Ring</option><option value="Thalimani">Thalimani</option><option value="Neclace">Necklace</option><option value="Nanal">Nanal</option><option value="Haram">Haram</option><option value="Stud">Stud</option><option value="Pesary">Pesary</option><option value="Extra">Extra</option><option value="Others">Others</option></select></div>
                         <div class="gold-field"><label for="productWeight">Product Weight (g)</label><input type="number" id="productWeight" name="Product Weight" step="0.001" value=""></div>
@@ -362,6 +363,7 @@
                         time: form.querySelector('[name="Time"]').value,
                         kPadNo: form.querySelector('[name="K Pad No"]').value.trim().toUpperCase(),
                         item: form.querySelector('[name="Item"]').value,
+                        cutoffType: form.querySelector('[name="Cut-Off"]').value,
                         productWeight: numericValue('Product Weight'),
                         ownerLessWastage: numericValue('Owner Less Wastage'),
                         ownerLessAmountDeduction: numericValue('Owner Less Amount Deduction'),

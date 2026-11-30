@@ -9,6 +9,8 @@ GOLD_PRODUCT_CHOICES = (
     "Neclace", "Nanal", "Haram", "Stud", "Pesary", "Extra", "Others",
 )
 
+GOLD_CUTOFF_CHOICES = ("First Cut-Off", "Second Cut-Off")
+
 
 class ReportDataField(serializers.Field):
     """Convert report context values (dates, decimals, defaultdicts) to JSON primitives."""
@@ -61,6 +63,7 @@ class GoldEstimateInputSerializer(serializers.Serializer):
     time = serializers.TimeField(input_formats=["%H:%M:%S", "%H:%M"])
     kPadNo = serializers.CharField(max_length=50, allow_blank=True, required=False, default="")
     item = serializers.CharField(max_length=200)
+    cutoffType = serializers.ChoiceField(choices=GOLD_CUTOFF_CHOICES, required=False, default="First Cut-Off")
 
     def validate_item(self, value):
         items = [item.strip() for item in value.split(",")]
@@ -96,6 +99,7 @@ class GoldEstimateMultipleInputSerializer(serializers.Serializer):
         min_length=1,
         max_length=50,
     )
+    cutoffType = serializers.ChoiceField(choices=GOLD_CUTOFF_CHOICES, required=False, default="First Cut-Off")
     invoiceAmount = serializers.DecimalField(max_digits=18, decimal_places=2, required=False, default=0)
     gst = serializers.DecimalField(max_digits=18, decimal_places=2, required=False, default=0)
     rAmount = serializers.DecimalField(max_digits=18, decimal_places=2, required=False, default=0)
@@ -144,12 +148,18 @@ class EstimateDateRangeSerializer(serializers.Serializer):
         return attrs
 
 
+class GoldEstimateReportFilterSerializer(EstimateDateRangeSerializer):
+    cutoffType = serializers.ChoiceField(choices=GOLD_CUTOFF_CHOICES, required=False)
+    summaryDate = serializers.DateField(required=False, input_formats=["%Y-%m-%d"])
+
+
 class GoldEstimateRecordSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     date = serializers.DateField()
     time = serializers.TimeField()
     kPadNo = serializers.CharField()
     item = serializers.CharField()
+    cutoffType = serializers.ChoiceField(choices=GOLD_CUTOFF_CHOICES)
     productWeight = serializers.DecimalField(max_digits=10, decimal_places=3, allow_null=True)
     ownerLessWastage = serializers.DecimalField(max_digits=7, decimal_places=4, allow_null=True)
     ownerLessAmountDeduction = serializers.DecimalField(max_digits=18, decimal_places=2, allow_null=True)
