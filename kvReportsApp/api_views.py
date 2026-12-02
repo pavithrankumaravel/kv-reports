@@ -266,7 +266,8 @@ class GoldEstimateAPI(APIView):
                             CAST(COALESCE(SUM(OldOrnament), 0) AS DECIMAL(18,3)) AS oldOrnament,
                             CAST(COALESCE(SUM(OldKDye), 0) AS DECIMAL(18,3)) AS oldKDye,
                             CAST(COALESCE(SUM(OldOtherDye), 0) AS DECIMAL(18,3)) AS oldOtherDye,
-                            CAST(COALESCE(SUM(OldValue), 0) AS DECIMAL(18,2)) AS oldValue
+                            CAST(COALESCE(SUM(OldValue), 0) AS DECIMAL(18,2)) AS oldValue,
+                            COUNT(*) AS billCount
                         FROM CustomReport.dbo.GoldEstimate
                         WHERE (EstimateDate = %s AND CutoffType = %s)
                            OR (EstimateDate = %s AND CutoffType = %s)
@@ -293,19 +294,25 @@ class GoldEstimateAPI(APIView):
             totals_by_group = {}
             for summary_row in summary_rows:
                 group_date, group_type, *values = summary_row
+                bill_count = values.pop()
                 totals_by_group[(group_date, group_type)] = {
-                    field: format(Decimal(value or 0), f".{places}f")
-                    for (field, places), value in zip(total_fields, values)
+                    "billCount": bill_count,
+                    **{
+                        field: format(Decimal(value or 0), f".{places}f")
+                        for (field, places), value in zip(total_fields, values)
+                    },
                 }
             response_data["cutoffSummary"] = {
                 "previousSecond": {
                     "date": previous_date.isoformat(),
                     "cutoffType": "Second Cut-Off",
+                    "billCount": totals_by_group.get((previous_date, "Second Cut-Off"), {}).get("billCount", 0),
                     "totals": totals_by_group.get((previous_date, "Second Cut-Off"), zero_totals),
                 },
                 "currentFirst": {
                     "date": summary_date.isoformat(),
                     "cutoffType": "First Cut-Off",
+                    "billCount": totals_by_group.get((summary_date, "First Cut-Off"), {}).get("billCount", 0),
                     "totals": totals_by_group.get((summary_date, "First Cut-Off"), zero_totals),
                 },
             }
