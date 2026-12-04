@@ -99,12 +99,14 @@ def gsnProductWiseStockReport(request):
     formatted_time = current_datetime.strftime("%d-%m-%Y %I.%M%p")
 
     selected_product = request.GET.get("product")
+    selected_stock_type = request.GET.get("stock_type", "All Location")
 
     query = """
-        SELECT b.ProName, c.SubProName, a.TagNo, a.GrossWt, a.Pieces
+        SELECT b.ProName, c.SubProName, a.TagNo, a.GrossWt, a.Pieces, d.CounterName, a.TagChkDate
         FROM GSNJ2627.dbo.TagReceipt a
         JOIN GSNJMaster.dbo.Product b ON a.ProCode = b.ProCode
         JOIN GSNJMaster.dbo.SubProduct c ON a.SubCode = c.SubCode
+        LEFT JOIN GPCJMaster.dbo.ProductCounter d ON a.CounterCode = d.CounterCode
         WHERE a.IssueType='';
     """
 
@@ -119,6 +121,8 @@ def gsnProductWiseStockReport(request):
             "TagNo": row[2],
             "GrossWt": row[3],
             "Pieces": row[4],
+            "CounterName": row[5],
+            "TagChkDate": row[6],
         }
         for row in rows
     ]
@@ -129,6 +133,18 @@ def gsnProductWiseStockReport(request):
     # Apply filter if product is selected
     if selected_product:
         data = [d for d in data if d["ProName"] == selected_product]
+
+    branch_counters = {
+        "KV BRANCH CHAINS", "KV BRANCH HARAM", "KV BRANCH NECKLACE", "KV BRANCH BRACELET",
+        "KV BRANCH RINGS", "KV BRANCH THALIMANI", "KV BRANCH DOLLAR", "KV BRANCH HOOK",
+        "KV BRANCH DOLLAR COIN", "KV BRANCH BACKCHAIN", "KV BRANCH EXTRA CHAIN", "KV BRANCH NANAL",
+    }
+    if selected_stock_type == "Main Branch":
+        data = [d for d in data if d["CounterName"] and d["CounterName"] not in branch_counters]
+    elif selected_stock_type == "Branch Office":
+        data = [d for d in data if d["CounterName"] in branch_counters]
+    elif selected_stock_type == "Tray Piece":
+        data = [d for d in data if d["TagChkDate"] is not None]
 
     # Pivot-style report
     subproducts = sorted(set(d["SubProName"] for d in data))
@@ -171,6 +187,8 @@ def gsnProductWiseStockReport(request):
         'currentDateTime': formatted_time,
         "uniqueProducts": unique_products,
         "selectedProduct": selected_product,
+        "selectedStockType": selected_stock_type,
+        "stockTypes": ["All Location", "Main Branch", "Branch Office", "Tray Piece"],
         "subproducts": subproducts,
         "gross_weights": gross_weights,
         "report": report,

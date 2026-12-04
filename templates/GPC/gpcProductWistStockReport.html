@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     {% load static %}
     <link href="{% static 'img/k.svg' %}" rel="icon">
-    <title>Kumaravilas | GPC Product Wise Stock Report{% if selectedProduct %} · {{ selectedProduct }}{% endif %}</title>
+    <title>Kumaravilas | GPC Product and Location Wise Stock Report{% if selectedProduct %} · {{ selectedProduct }}{% endif %}</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.datatables.net/1.13.8/css/jquery.dataTables.min.css" rel="stylesheet">
     <link href="https://cdn.datatables.net/buttons/2.4.2/css/buttons.dataTables.min.css" rel="stylesheet">
@@ -67,14 +67,14 @@
             </div>
             <div class="hero-copy">
                 <p class="eyebrow">Ganesh Park Centre · Stock</p>
-                <h1>Product Wise Stock Report</h1>
+                <h1>Product and Location Wise Stock Report</h1>
                 <p>Compare available pieces across sub products and gross weights.</p>
             </div>
         </div>
     </header>
 
     <main class="shell">
-        <section class="report-card" aria-label="Product wise stock report">
+        <section class="report-card" aria-label="Product and Location wise stock report">
             <div class="toolbar">
                 <form method="get" class="filter-form">
                     <div>
@@ -83,6 +83,14 @@
                             <option value="">All products</option>
                             {% for product in uniqueProducts %}
                                 <option value="{{ product }}" {% if selectedProduct == product %}selected{% endif %}>{{ product }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label for="stock_type">Stock location</label>
+                        <select name="stock_type" id="stock_type" class="form-select">
+                            {% for stock_type in stockTypes %}
+                                <option value="{{ stock_type }}" {% if selectedStockType == stock_type %}selected{% endif %}>{{ stock_type }}</option>
                             {% endfor %}
                         </select>
                     </div>
