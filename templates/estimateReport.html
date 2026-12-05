@@ -504,11 +504,12 @@
                     input.type = field.type;
                     input.className = "form-control";
                     if (field.step) input.step = field.step;
+                    if (field.maxLength) input.maxLength = field.maxLength;
                 }
                 input.id = label.htmlFor;
                 input.dataset.fieldKey = field.key;
-                input.value = record[field.key] ?? "";
-                input.required = field.key === "date" || field.key === "time" || field.key === "item";
+                input.value = field.clearOnEdit ? "" : (record[field.key] ?? "");
+                input.required = field.required === true || field.key === "date" || field.key === "time" || field.key === "item";
                 wrapper.append(label, input);
                 editFieldsContainer.appendChild(wrapper);
             });
@@ -539,8 +540,14 @@
             const id = Number(document.getElementById("editId").value);
             const payload = {};
             editFieldsContainer.querySelectorAll("[data-field-key]").forEach(input => {
-                payload[input.dataset.fieldKey] = input.type === "number" ? (Number(input.value) || 0) : input.value;
+                const value = input.value;
+                payload[input.dataset.fieldKey] = input.type === "number" ? (Number(value) || 0) : value;
             });
+            if (Object.prototype.hasOwnProperty.call(payload, "reason") && !payload.reason.trim()) {
+                editError.textContent = "Reason is required to save this edit.";
+                editFieldsContainer.querySelector('[data-field-key="reason"]')?.focus();
+                return;
+            }
             const saveButton = event.currentTarget.querySelector("button[type=submit]");
             saveButton.disabled = true;
             editError.textContent = "";

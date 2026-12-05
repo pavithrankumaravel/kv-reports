@@ -258,7 +258,7 @@ class GoldEstimateAPI(APIView):
             "OwnerLessWastage, OwnerLessAmountDeduction, GoldRate, OwnerLessAmount, "
             "OwnerLessDifference, InvoiceAmount, GST, "
             "RAmount, OldGoldPayment, CashReceived, DigitalPayment, ChitAmount, OldOrnament, "
-            "OldKDye, OldOtherDye, OldValue, Hude, BalancePaid, LessAmount, Remarks"
+            "OldKDye, OldOtherDye, OldValue, Hude, BalancePaid, LessAmount, Remarks, Reason"
         )
         rows = []
         summary_rows = []
@@ -299,6 +299,7 @@ class GoldEstimateAPI(APIView):
             "invoiceAmount", "gst", "rAmount",
             "oldGoldPayment", "cashReceived", "digitalPayment", "chitAmount", "oldOrnament",
             "oldKDye", "oldOtherDye", "oldValue", "hude", "balancePaid", "lessAmount", "remarks",
+            "reason",
         )
         records = [dict(zip(keys, row)) for row in rows]
         response_data = {} if summary_date else {"results": GoldEstimateRecordSerializer(records, many=True).data}
@@ -390,6 +391,11 @@ class GoldEstimateAPI(APIView):
             return Response({"detail": "An estimate ID is required."}, status=405)
         if estimate_id < 1:
             return Response({"detail": "A valid estimate ID is required."}, status=400)
+        reason = request.data.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            return Response({"detail": "Reason is required to save this edit."}, status=400)
+        if len(reason.strip()) > 500:
+            return Response({"detail": "Reason must be 500 characters or fewer."}, status=400)
         serializer = GoldEstimateInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
@@ -403,7 +409,7 @@ class GoldEstimateAPI(APIView):
             values["invoiceAmount"], values["gst"], values["rAmount"], values["oldGoldPayment"],
             values["cashReceived"], values["digitalPayment"], values["chitAmount"],
             values["oldOrnament"], values["oldKDye"], values["oldOtherDye"], values["oldValue"],
-            values["remarks"].strip() or "No Remarks", balance_paid, less_amount, estimate_id,
+            values["remarks"].strip() or "No Remarks", balance_paid, less_amount, reason.strip(), estimate_id,
         ]
         with transaction.atomic(using="custom_report"):
             with connections["custom_report"].cursor() as cursor:
@@ -427,14 +433,16 @@ class GoldEstimateAPI(APIView):
                         InvoiceAmount = %s, GST = %s, RAmount = %s, OldGoldPayment = %s,
                         CashReceived = %s, DigitalPayment = %s, ChitAmount = %s, OldOrnament = %s,
                         OldKDye = %s, OldOtherDye = %s, OldValue = %s, Remarks = %s,
-                        BalancePaid = %s, LessAmount = %s
+                        BalancePaid = %s, LessAmount = %s, Reason = %s
                     OUTPUT INSERTED.GoldEstimateID
                     WHERE GoldEstimateID = %s
                 """, params)
                 row = cursor.fetchone()
         if not row:
             return Response({"detail": "Gold estimate not found."}, status=404)
-        return Response({"status": "success", "id": row[0], "cutoffType": values["cutoffType"]})
+        return Response({
+            "status": "success", "id": row[0], "cutoffType": values["cutoffType"], "reason": reason.strip(),
+        })
 
     def delete(self, request, estimate_id=None):
         if estimate_id is None:

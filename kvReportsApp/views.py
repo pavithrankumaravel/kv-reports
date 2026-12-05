@@ -1613,6 +1613,7 @@ def goldEstimateReport(request):
         {"label": "Owner Less Amount", "key": "ownerLessAmount"},
         {"label": "Owner Less Difference", "key": "ownerLessDifference", "format": "signedDifference"},
         {"label": "Remarks", "key": "remarks"},
+        {"label": "Reason", "key": "reason"},
         {"label": "Action", "key": "actions"},
     ]
     item_choices = [
@@ -1641,6 +1642,7 @@ def goldEstimateReport(request):
         {"label": "Old Other Dye (g)", "key": "oldOtherDye", "type": "number", "step": "0.001"},
         {"label": "Old Value", "key": "oldValue", "type": "number", "step": "0.01"},
         {"label": "Remarks", "key": "remarks", "type": "text"},
+        {"label": "Reason", "key": "reason", "type": "text", "required": True, "maxLength": 500, "clearOnEdit": True},
     ]
     total_columns = [
         {"label": "R Amount", "key": "rAmount", "decimals": 2},

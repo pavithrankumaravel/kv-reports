@@ -187,6 +187,7 @@ class GoldEstimateRecordSerializer(serializers.Serializer):
     balancePaid = serializers.DecimalField(max_digits=18, decimal_places=2)
     lessAmount = serializers.DecimalField(max_digits=18, decimal_places=2)
     remarks = serializers.CharField(allow_blank=True)
+    reason = serializers.CharField(allow_null=True, allow_blank=True, required=False)
 
 
 class SilverEstimateRecordSerializer(serializers.Serializer):
