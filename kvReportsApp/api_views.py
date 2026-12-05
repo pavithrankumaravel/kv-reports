@@ -51,6 +51,23 @@ def _gold_estimate_less_values(values):
     return hude, balance_paid, less_amount, owner_less_amount, owner_less_difference
 
 
+def _gold_kpad_number_exists(cursor, kpad_no, exclude_estimate_id=None):
+    if not kpad_no:
+        return False
+
+    query = """
+        SELECT TOP (1) GoldEstimateID
+        FROM CustomReport.dbo.GoldEstimate WITH (UPDLOCK, HOLDLOCK)
+        WHERE UPPER(LTRIM(RTRIM(KPadNo))) = %s
+    """
+    params = [kpad_no]
+    if exclude_estimate_id is not None:
+        query += " AND GoldEstimateID <> %s"
+        params.append(exclude_estimate_id)
+    cursor.execute(query, params)
+    return cursor.fetchone() is not None
+
+
 def _estimate_range_sql(date_values):
     conditions, params = [], []
     from_date, from_time = date_values.get("fromDate"), date_values.get("fromTime")
@@ -348,18 +365,24 @@ class GoldEstimateAPI(APIView):
             values["oldOrnament"], values["oldKDye"], values["oldOtherDye"], values["oldValue"],
             values["remarks"].strip() or "No Remarks", balance_paid, less_amount,
         ]
-        with connections["custom_report"].cursor() as cursor:
-            cursor.execute("""
-                INSERT INTO CustomReport.dbo.GoldEstimate
-                    (EstimateDate, EstimateTime, Hude, KPadNo, Item, CutoffType, ProductWeight,
-                     OwnerLessWastage, OwnerLessAmountDeduction, GoldRate, OwnerLessAmount,
-                     OwnerLessDifference, InvoiceAmount, GST,
-                     RAmount, OldGoldPayment, CashReceived, DigitalPayment, ChitAmount,
-                     OldOrnament, OldKDye, OldOtherDye, OldValue, Remarks, BalancePaid, LessAmount)
-                OUTPUT INSERTED.GoldEstimateID
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """, params)
-            estimate_id = cursor.fetchone()[0]
+        with transaction.atomic(using="custom_report"):
+            with connections["custom_report"].cursor() as cursor:
+                if _gold_kpad_number_exists(cursor, values["kPadNo"]):
+                    return Response(
+                        {"detail": "K Pad No. is already in use. Enter a unique value."},
+                        status=409,
+                    )
+                cursor.execute("""
+                    INSERT INTO CustomReport.dbo.GoldEstimate
+                        (EstimateDate, EstimateTime, Hude, KPadNo, Item, CutoffType, ProductWeight,
+                         OwnerLessWastage, OwnerLessAmountDeduction, GoldRate, OwnerLessAmount,
+                         OwnerLessDifference, InvoiceAmount, GST,
+                         RAmount, OldGoldPayment, CashReceived, DigitalPayment, ChitAmount,
+                         OldOrnament, OldKDye, OldOtherDye, OldValue, Remarks, BalancePaid, LessAmount)
+                    OUTPUT INSERTED.GoldEstimateID
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """, params)
+                estimate_id = cursor.fetchone()[0]
         return Response({"status": "success", "id": estimate_id, "cutoffType": values["cutoffType"]}, status=201)
 
     def put(self, request, estimate_id=None):
@@ -382,21 +405,33 @@ class GoldEstimateAPI(APIView):
             values["oldOrnament"], values["oldKDye"], values["oldOtherDye"], values["oldValue"],
             values["remarks"].strip() or "No Remarks", balance_paid, less_amount, estimate_id,
         ]
-        with connections["custom_report"].cursor() as cursor:
-            cursor.execute("""
-                UPDATE CustomReport.dbo.GoldEstimate
-                SET EstimateDate = %s, EstimateTime = %s, Hude = %s, KPadNo = %s, Item = %s,
-                    CutoffType = %s, ProductWeight = %s, OwnerLessWastage = %s,
-                    OwnerLessAmountDeduction = %s, GoldRate = %s,
-                    OwnerLessAmount = %s, OwnerLessDifference = %s,
-                    InvoiceAmount = %s, GST = %s, RAmount = %s, OldGoldPayment = %s,
-                    CashReceived = %s, DigitalPayment = %s, ChitAmount = %s, OldOrnament = %s,
-                    OldKDye = %s, OldOtherDye = %s, OldValue = %s, Remarks = %s,
-                    BalancePaid = %s, LessAmount = %s
-                OUTPUT INSERTED.GoldEstimateID
-                WHERE GoldEstimateID = %s
-            """, params)
-            row = cursor.fetchone()
+        with transaction.atomic(using="custom_report"):
+            with connections["custom_report"].cursor() as cursor:
+                cursor.execute(
+                    "SELECT 1 FROM CustomReport.dbo.GoldEstimate WHERE GoldEstimateID = %s",
+                    [estimate_id],
+                )
+                if not cursor.fetchone():
+                    return Response({"detail": "Gold estimate not found."}, status=404)
+                if _gold_kpad_number_exists(cursor, values["kPadNo"], exclude_estimate_id=estimate_id):
+                    return Response(
+                        {"detail": "K Pad No. is already in use. Enter a unique value."},
+                        status=409,
+                    )
+                cursor.execute("""
+                    UPDATE CustomReport.dbo.GoldEstimate
+                    SET EstimateDate = %s, EstimateTime = %s, Hude = %s, KPadNo = %s, Item = %s,
+                        CutoffType = %s, ProductWeight = %s, OwnerLessWastage = %s,
+                        OwnerLessAmountDeduction = %s, GoldRate = %s,
+                        OwnerLessAmount = %s, OwnerLessDifference = %s,
+                        InvoiceAmount = %s, GST = %s, RAmount = %s, OldGoldPayment = %s,
+                        CashReceived = %s, DigitalPayment = %s, ChitAmount = %s, OldOrnament = %s,
+                        OldKDye = %s, OldOtherDye = %s, OldValue = %s, Remarks = %s,
+                        BalancePaid = %s, LessAmount = %s
+                    OUTPUT INSERTED.GoldEstimateID
+                    WHERE GoldEstimateID = %s
+                """, params)
+                row = cursor.fetchone()
         if not row:
             return Response({"detail": "Gold estimate not found."}, status=404)
         return Response({"status": "success", "id": row[0], "cutoffType": values["cutoffType"]})
@@ -443,6 +478,11 @@ class GoldEstimateMultipleAPI(APIView):
 
         with transaction.atomic(using="custom_report"):
             with connections["custom_report"].cursor() as cursor:
+                if _gold_kpad_number_exists(cursor, values["kPadNo"]):
+                    return Response(
+                        {"detail": "K Pad No. is already in use. Enter a unique value."},
+                        status=409,
+                    )
                 cursor.execute("""
                     INSERT INTO CustomReport.dbo.GoldEstimate
                         (EstimateDate, EstimateTime, Hude, KPadNo, Item, CutoffType, ProductWeight,

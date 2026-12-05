@@ -65,6 +65,9 @@ class GoldEstimateInputSerializer(serializers.Serializer):
     item = serializers.CharField(max_length=200)
     cutoffType = serializers.ChoiceField(choices=GOLD_CUTOFF_CHOICES, required=False, default="First Cut-Off")
 
+    def validate_kPadNo(self, value):
+        return value.strip().upper()
+
     def validate_item(self, value):
         items = [item.strip() for item in value.split(",")]
         if not items or any(item not in GOLD_PRODUCT_CHOICES for item in items):
@@ -100,6 +103,9 @@ class GoldEstimateMultipleInputSerializer(serializers.Serializer):
         max_length=50,
     )
     cutoffType = serializers.ChoiceField(choices=GOLD_CUTOFF_CHOICES, required=False, default="First Cut-Off")
+
+    def validate_kPadNo(self, value):
+        return value.strip().upper()
     invoiceAmount = serializers.DecimalField(max_digits=18, decimal_places=2, required=False, default=0)
     gst = serializers.DecimalField(max_digits=18, decimal_places=2, required=False, default=0)
     rAmount = serializers.DecimalField(max_digits=18, decimal_places=2, required=False, default=0)
