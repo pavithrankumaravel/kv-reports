@@ -453,6 +453,8 @@ def gpcProductWiseStockReport(request):
         data = [d for d in data if d["CounterName"] in branch_counters]
     elif selected_stock_type == "Tray Piece":
         data = [d for d in data if d["TagChkDate"] is not None]
+    elif selected_stock_type == "Owner's Hand":
+        data = [d for d in data if d["TagChkDate"] is None]
 
     # Pivot-style report
     subproducts = sorted(set(d["SubProName"] for d in data))
@@ -496,7 +498,7 @@ def gpcProductWiseStockReport(request):
         "uniqueProducts": unique_products,
         "selectedProduct": selected_product,
         "selectedStockType": selected_stock_type,
-        "stockTypes": ["All Location", "Main Branch", "Branch Office", "Tray Piece"],
+        "stockTypes": ["All Location", "Main Branch", "Branch Office", "Main Branch Tray Piece", "Owner's Hand"],
         "subproducts": subproducts,
         "gross_weights": gross_weights,
         "report": report,
