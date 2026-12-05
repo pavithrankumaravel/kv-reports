@@ -81,7 +81,6 @@
                     {% csrf_token %}
                     <div class="fields">
                         <div class="section-title">Estimate details</div>
-                        <div class="field"><label for="cutoffType">Cut-Off</label><select id="cutoffType" required><option value="First Cut-Off" selected>First Cut-Off</option><option value="Second Cut-Off">Second Cut-Off</option></select></div>
                         <div class="field"><label for="kPadNo">K Pad No.</label><input id="kPadNo" maxlength="50" autocomplete="off" required></div>
                         <div class="product-picker" id="productPicker">
                             <label for="productPickerToggle">Product</label>
@@ -92,6 +91,8 @@
                                 <div class="product-options" id="productOptions"></div>
                             </div>
                         </div>
+                        
+                        <div class="field"><label for="cutoffType">Cut-Off</label><select id="cutoffType" required><option value="First Cut-Off" selected>First Cut-Off</option><option value="Second Cut-Off">Second Cut-Off</option></select></div>
 
                         <div class="section-title">Invoice and payments</div>
                         <div class="field"><label for="invoiceAmount">Invoice Amount</label><input type="number" id="invoiceAmount" step="0.01" value=""></div>

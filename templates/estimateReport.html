@@ -200,6 +200,7 @@
                 </header>
                 <section class="cutoff-summary-section cutoff-export-section"><div class="cutoff-export-section-heading"><span class="cutoff-export-index">01</span><div><p class="cutoff-export-caption">Previous day</p><h3>Second Cut-Off</h3></div></div><div id="previousSecondCutoffTotals"></div></section>
                 <section class="cutoff-summary-section cutoff-export-section"><div class="cutoff-export-section-heading"><span class="cutoff-export-index">02</span><div><p class="cutoff-export-caption">Current day</p><h3>First Cut-Off</h3></div></div><div id="currentFirstCutoffTotals"></div></section>
+                <section class="cutoff-summary-section cutoff-export-section"><div class="cutoff-export-section-heading"><span class="cutoff-export-index">03</span><div><p class="cutoff-export-caption">Combined summary</p><h3>Totals from 01 + 02</h3></div></div><div id="combinedCutoffTotals"></div></section>
             </div>
             <div id="cutoffSummaryStatus" class="mt-3 text-secondary" role="status" aria-live="polite" data-html2canvas-ignore="true"></div>
         </div>
@@ -438,8 +439,10 @@
                 tableElement.append(thead, tbody);
                 wrap.appendChild(tableElement);
                 container.appendChild(wrap);
-                container.closest(".cutoff-summary-section").querySelector("h3").textContent =
-                    `${summary.date} — ${summary.cutoffType === "Second Cut-Off" ? "Second" : "First"} Cut-Off`;
+                if (summary.date) {
+                    container.closest(".cutoff-summary-section").querySelector("h3").textContent =
+                        `${summary.date} — ${summary.cutoffType === "Second Cut-Off" ? "Second" : "First"} Cut-Off`;
+                }
             }
 
             cutoffSummaryButton.addEventListener("click", async () => {
@@ -451,6 +454,7 @@
                 cutoffSummaryStatus.classList.remove("text-danger");
                 document.getElementById("previousSecondCutoffTotals").replaceChildren();
                 document.getElementById("currentFirstCutoffTotals").replaceChildren();
+                document.getElementById("combinedCutoffTotals").replaceChildren();
                 cutoffSummaryButton.disabled = true;
                 try {
                     const response = await fetch(`${apiUrl}?${query}`, {headers: {"Accept": "application/json"}});
@@ -458,7 +462,8 @@
                     if (!response.ok) throw new Error(payload.detail || "Could not load Cut-Off totals.");
                     renderCutoffTotals("previousSecondCutoffTotals", payload.cutoffSummary.previousSecond);
                     renderCutoffTotals("currentFirstCutoffTotals", payload.cutoffSummary.currentFirst);
-                    cutoffSummaryStatus.textContent = "Totals use the Gold Estimate Report columns and include entries for each Cut-Off date and type.";
+                    renderCutoffTotals("combinedCutoffTotals", payload.cutoffSummary.combined);
+                    cutoffSummaryStatus.textContent = "The combined summary adds the totals and bill counts from tables 01 and 02.";
                 } catch (error) {
                     cutoffSummaryStatus.textContent = error.message;
                     cutoffSummaryStatus.classList.add("text-danger");

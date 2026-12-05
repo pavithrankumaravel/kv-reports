@@ -302,18 +302,30 @@ class GoldEstimateAPI(APIView):
                         for (field, places), value in zip(total_fields, values)
                     },
                 }
+            previous_group = totals_by_group.get((previous_date, "Second Cut-Off"), {})
+            current_group = totals_by_group.get((summary_date, "First Cut-Off"), {})
+            previous_totals = {field: previous_group.get(field, zero_totals[field]) for field, _ in total_fields}
+            current_totals = {field: current_group.get(field, zero_totals[field]) for field, _ in total_fields}
+            combined_totals = {
+                field: format(Decimal(previous_totals[field]) + Decimal(current_totals[field]), f".{places}f")
+                for field, places in total_fields
+            }
             response_data["cutoffSummary"] = {
                 "previousSecond": {
                     "date": previous_date.isoformat(),
                     "cutoffType": "Second Cut-Off",
-                    "billCount": totals_by_group.get((previous_date, "Second Cut-Off"), {}).get("billCount", 0),
-                    "totals": totals_by_group.get((previous_date, "Second Cut-Off"), zero_totals),
+                    "billCount": previous_group.get("billCount", 0),
+                    "totals": previous_totals,
                 },
                 "currentFirst": {
                     "date": summary_date.isoformat(),
                     "cutoffType": "First Cut-Off",
-                    "billCount": totals_by_group.get((summary_date, "First Cut-Off"), {}).get("billCount", 0),
-                    "totals": totals_by_group.get((summary_date, "First Cut-Off"), zero_totals),
+                    "billCount": current_group.get("billCount", 0),
+                    "totals": current_totals,
+                },
+                "combined": {
+                    "billCount": previous_group.get("billCount", 0) + current_group.get("billCount", 0),
+                    "totals": combined_totals,
                 },
             }
         return Response(response_data)
