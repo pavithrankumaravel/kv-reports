@@ -266,7 +266,7 @@ class GoldEstimateAPI(APIView):
             with connections["custom_report"].cursor() as cursor:
                 if not summary_date:
                     cursor.execute(f"""
-                        SELECT TOP (2000) {columns}
+                        SELECT {columns}
                         FROM CustomReport.dbo.GoldEstimate
                         {where_clause}
                         ORDER BY EstimateDate DESC, GoldEstimateID DESC
@@ -527,7 +527,7 @@ class SilverEstimateAPI(APIView):
         try:
             with connections["custom_report"].cursor() as cursor:
                 cursor.execute(f"""
-                    SELECT TOP (2000) {columns}
+                    SELECT {columns}
                     FROM CustomReport.dbo.SilverEstimate
                     {where_clause}
                     ORDER BY EstimateDate DESC, SilverEstimateID DESC
