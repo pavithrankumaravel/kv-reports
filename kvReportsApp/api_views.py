@@ -461,6 +461,27 @@ class GoldEstimateAPI(APIView):
         return Response({"status": "success", "id": row[0]})
 
 
+class GoldEstimateKPadAvailabilityAPI(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        kpad_no = request.query_params.get("kPadNo", "").strip().upper()
+        if not kpad_no:
+            return Response({"available": True, "message": ""})
+        if len(kpad_no) > 50:
+            return Response({"detail": "K Pad No. must be 50 characters or fewer."}, status=400)
+
+        try:
+            with connections["custom_report"].cursor() as cursor:
+                is_taken = _gold_kpad_number_exists(cursor, kpad_no)
+        except DatabaseError:
+            return Response({"detail": "Could not check K Pad No. availability."}, status=503)
+
+        if is_taken:
+            return Response({"available": False, "message": f"The K Pad No. {kpad_no} is not available."})
+        return Response({"available": True, "message": f"The K Pad No. {kpad_no} is available."})
+
+
 @method_decorator(csrf_protect, name="dispatch")
 class GoldEstimateMultipleAPI(APIView):
     permission_classes = [AllowAny]

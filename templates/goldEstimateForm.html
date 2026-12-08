@@ -27,6 +27,10 @@
         .gold-fields { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; }
         .gold-field { min-width:0; }
         .gold-field label { display:block; margin-bottom:6px; color:#465266; font-size:12px; font-weight:700; }
+        .kpad-feedback { display:block; min-height:18px; margin-top:5px; font-size:12px; }
+        .kpad-feedback.is-error { color:#dc3545; }
+        .kpad-feedback.is-success { color:#198754; }
+        .gold-field input.kpad-unavailable { border-color:#dc3545; }
         .calculation-help { display:block; margin-top:6px; color:var(--muted); font-size:11px; line-height:1.45; }
         .gold-field input,.gold-field select,.gold-field textarea { width:100%; min-height:43px; padding:9px 11px; border:1px solid #dce2e8; border-radius:8px; background:#fff; color:var(--ink); font:14px inherit; }
         .gold-field input:focus,.gold-field select:focus,.gold-field textarea:focus { outline:0; border-color:#d1ad69; box-shadow:0 0 0 .2rem #b581271a; }
@@ -83,7 +87,7 @@
                     <input type="hidden" id="hudeInput" name="Hude" value="">
                     <div class="gold-fields">
                         <div class="gold-section-title">Estimate details</div>
-                        <div class="gold-field"><label for="est3">K Pad No.</label><input type="text" id="est3" name="K Pad No" autocomplete="off"></div>
+                        <div class="gold-field"><label for="est3">K Pad No.</label><input type="text" id="est3" name="K Pad No" autocomplete="off" aria-describedby="kPadNoFeedback"><small id="kPadNoFeedback" class="kpad-feedback" role="status" aria-live="polite"></small></div>
                         <div class="gold-field"><label for="est1">Product</label><select name="Item" id="est1"><option value="">Select Product</option><option value="Bangle">Bangle</option><option value="Bracelet">Bracelet</option><option value="Chain">Chain</option><option value="Coin">Gold Coin</option><option value="Dollar">Dollar</option><option value="Ring">Ring</option><option value="Thalimani">Thalimani</option><option value="Neclace">Necklace</option><option value="Nanal">Nanal</option><option value="Haram">Haram</option><option value="Stud">Stud</option><option value="Pesary">Pesary</option><option value="Extra">Extra</option><option value="Others">Others</option></select></div>
                         <div class="gold-field"><label for="productWeight">Product Weight (g)</label><input type="number" id="productWeight" name="Product Weight" step="0.001" value=""></div>
                         <div class="gold-field"><label for="ownerLessWastage">Owner Less Wastage (percentage. %)</label><input type="number" id="ownerLessWastage" name="Owner Less Wastage" step="0.01" value=""></div>
@@ -189,6 +193,7 @@
 
             //Variable Creation
             const apiURL = "{% url 'goldEstimateCreateApi' %}";
+            const kPadAvailabilityURL = "{% url 'goldEstimateKPadAvailabilityApi' %}";
             const form = document.forms['submit-to-google-sheet'];
             const submitButton = form.querySelector('button');
             const netValueInput = form.querySelector('input[name="R Amount"]');
@@ -213,6 +218,51 @@
             const goldRateInput = document.getElementById('goldRate');
             const ownerLessAmountInput = document.getElementById('OwnerLessAmount');
             const ownerLessDifferenceInput = document.getElementById('ownerLessDifference');
+            const kPadNoInput = form.querySelector('[name="K Pad No"]');
+            const kPadNoFeedback = document.getElementById('kPadNoFeedback');
+            let kPadCheckTimer;
+            let kPadCheckSequence = 0;
+
+            function showKPadFeedback(message, state = "") {
+                kPadNoFeedback.textContent = message;
+                kPadNoFeedback.className = `kpad-feedback${state ? ` is-${state}` : ""}`;
+                kPadNoInput.classList.toggle("kpad-unavailable", state === "error");
+                kPadNoInput.setAttribute("aria-invalid", state === "error" ? "true" : "false");
+            }
+
+            async function checkKPadAvailability() {
+                window.clearTimeout(kPadCheckTimer);
+                const kpadNo = kPadNoInput.value.trim().toUpperCase();
+                const requestSequence = ++kPadCheckSequence;
+                if (!kpadNo) {
+                    showKPadFeedback("");
+                    return true;
+                }
+                showKPadFeedback("Checking K Pad No. availability...");
+                const response = await fetch(`${kPadAvailabilityURL}?kPadNo=${encodeURIComponent(kpadNo)}`, {
+                    headers: {"Accept": "application/json"}
+                });
+                const result = await response.json();
+                if (requestSequence !== kPadCheckSequence) return false;
+                if (!response.ok) throw new Error(result.detail || "Could not check K Pad No. availability.");
+                showKPadFeedback(result.message, result.available ? "success" : "error");
+                return result.available;
+            }
+
+            kPadNoInput.addEventListener("input", () => {
+                window.clearTimeout(kPadCheckTimer);
+                kPadCheckSequence++;
+                showKPadFeedback("");
+                if (!kPadNoInput.value.trim()) return;
+                kPadCheckTimer = window.setTimeout(() => {
+                    const checkedValue = kPadNoInput.value.trim().toUpperCase();
+                    checkKPadAvailability().catch(error => {
+                        if (checkedValue === kPadNoInput.value.trim().toUpperCase()) {
+                            showKPadFeedback(error.message, "error");
+                        }
+                    });
+                }, 350);
+            });
 
             function updateOwnerLessDifference() {
                 if (ownerLessAmountInput.value === '' || lessAmtInput.value === '') {
@@ -351,6 +401,9 @@
                 submitButton.disabled = true;
                 success.textContent = "";
                 try {
+                    if (!await checkKPadAvailability()) {
+                        throw new Error("K Pad No. is already in use. Enter a unique value.");
+                    }
                     lessAmount();
                     updateBalance();
                     calculateOwnerLessAmount();

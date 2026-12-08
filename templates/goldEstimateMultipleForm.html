@@ -27,6 +27,10 @@
         .fields { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; }
         .field { min-width:0; }
         .field label { display:block; margin-bottom:6px; color:#465266; font-size:12px; font-weight:700; }
+        .kpad-feedback { display:block; min-height:18px; margin-top:5px; font-size:12px; }
+        .kpad-feedback.is-error { color:#dc3545; }
+        .kpad-feedback.is-success { color:#198754; }
+        .field input.kpad-unavailable { border-color:#dc3545; }
         .field input,.field select { width:100%; min-height:43px; padding:9px 11px; border:1px solid #dce2e8; border-radius:8px; background:#fff; color:var(--ink); font:14px inherit; }
         .field input:focus,.field select:focus { outline:0; border-color:#d1ad69; box-shadow:0 0 0 .2rem #b581271a; }
         .wide { grid-column:span 2; }
@@ -81,7 +85,7 @@
                     {% csrf_token %}
                     <div class="fields">
                         <div class="section-title">Estimate details</div>
-                        <div class="field"><label for="kPadNo">K Pad No.</label><input id="kPadNo" maxlength="50" autocomplete="off" required></div>
+                        <div class="field"><label for="kPadNo">K Pad No.</label><input id="kPadNo" maxlength="50" autocomplete="off" required aria-describedby="kPadNoFeedback"><small id="kPadNoFeedback" class="kpad-feedback" role="status" aria-live="polite"></small></div>
                         <div class="product-picker" id="productPicker">
                             <label for="productPickerToggle">Product</label>
                             <button type="button" class="picker-trigger" id="productPickerToggle" aria-expanded="false" aria-controls="productPickerPanel">
@@ -128,6 +132,7 @@
     {{ apiUrl|json_script:"multi-estimate-api-url" }}
     <script>
         const apiUrl = JSON.parse(document.getElementById("multi-estimate-api-url").textContent);
+        const kPadAvailabilityUrl = "{% url 'goldEstimateKPadAvailabilityApi' %}";
         const form = document.getElementById("multiEstimateForm");
         const productPicker = document.getElementById("productPicker");
         const pickerToggle = document.getElementById("productPickerToggle");
@@ -135,6 +140,51 @@
         const productOptions = document.getElementById("productOptions");
         const selectedProducts = new Set();
         const status = document.getElementById("status");
+        const kPadNoInput = document.getElementById("kPadNo");
+        const kPadNoFeedback = document.getElementById("kPadNoFeedback");
+        let kPadCheckTimer;
+        let kPadCheckSequence = 0;
+
+        function showKPadFeedback(message, state = "") {
+            kPadNoFeedback.textContent = message;
+            kPadNoFeedback.className = `kpad-feedback${state ? ` is-${state}` : ""}`;
+            kPadNoInput.classList.toggle("kpad-unavailable", state === "error");
+            kPadNoInput.setAttribute("aria-invalid", state === "error" ? "true" : "false");
+        }
+
+        async function checkKPadAvailability() {
+            window.clearTimeout(kPadCheckTimer);
+            const kpadNo = kPadNoInput.value.trim().toUpperCase();
+            const requestSequence = ++kPadCheckSequence;
+            if (!kpadNo) {
+                showKPadFeedback("");
+                return true;
+            }
+            showKPadFeedback("Checking K Pad No. availability...");
+            const response = await fetch(`${kPadAvailabilityUrl}?kPadNo=${encodeURIComponent(kpadNo)}`, {
+                headers: {"Accept": "application/json"}
+            });
+            const result = await response.json();
+            if (requestSequence !== kPadCheckSequence) return false;
+            if (!response.ok) throw new Error(result.detail || "Could not check K Pad No. availability.");
+            showKPadFeedback(result.message, result.available ? "success" : "error");
+            return result.available;
+        }
+
+        kPadNoInput.addEventListener("input", () => {
+            window.clearTimeout(kPadCheckTimer);
+            kPadCheckSequence++;
+            showKPadFeedback("");
+            if (!kPadNoInput.value.trim()) return;
+            kPadCheckTimer = window.setTimeout(() => {
+                const checkedValue = kPadNoInput.value.trim().toUpperCase();
+                checkKPadAvailability().catch(error => {
+                    if (checkedValue === kPadNoInput.value.trim().toUpperCase()) {
+                        showKPadFeedback(error.message, "error");
+                    }
+                });
+            }, 350);
+        });
         const productChoices = [
             ["Bangle", "Bangle"], ["Bracelet", "Bracelet"], ["Chain", "Chain"],
             ["Coin", "Gold Coin"], ["Dollar", "Dollar"], ["Ring", "Ring"],
@@ -235,9 +285,23 @@
         form.addEventListener("submit", async event => {
             event.preventDefault();
             const products = [...selectedProducts];
+            status.style.color = "";
+            status.textContent = "";
             if (!products.length) {
                 status.style.color = "#c62828";
                 status.textContent = "Select at least one product.";
+                return;
+            }
+            try {
+                if (!await checkKPadAvailability()) {
+                    status.style.color = "#c62828";
+                    status.textContent = "K Pad No. is already in use. Enter a unique value.";
+                    kPadNoInput.focus();
+                    return;
+                }
+            } catch (error) {
+                status.style.color = "#c62828";
+                status.textContent = error.message;
                 return;
             }
             if (!window.confirm(`Save this estimate with ${products.length} selected product(s)?`)) return;

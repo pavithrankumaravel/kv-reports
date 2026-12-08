@@ -1,6 +1,6 @@
 from django.urls import path
 from .views import *
-from .api_views import GoldEstimateAPI, GoldEstimateMultipleAPI, SilverEstimateAPI
+from .api_views import GoldEstimateAPI, GoldEstimateKPadAvailabilityAPI, GoldEstimateMultipleAPI, SilverEstimateAPI
 
 urlpatterns = [
     path('', home, name="home"),
@@ -41,6 +41,7 @@ urlpatterns = [
     path("goldEstimateReport/", goldEstimateReport, name="goldEstimateReport"),
     path("silverEstimateReport/", silverEstimateReport, name="silverEstimateReport"),
     path("api/estimates/gold/", GoldEstimateAPI.as_view(), name="goldEstimateCreateApi"),
+    path("api/estimates/gold/kpad-availability/", GoldEstimateKPadAvailabilityAPI.as_view(), name="goldEstimateKPadAvailabilityApi"),
     path("api/estimates/gold/multiple/", GoldEstimateMultipleAPI.as_view(), name="goldEstimateMultipleCreateApi"),
     path("api/estimates/gold/<int:estimate_id>/", GoldEstimateAPI.as_view(), name="goldEstimateDetailApi"),
     path("api/estimates/silver/", SilverEstimateAPI.as_view(), name="silverEstimateCreateApi"),
