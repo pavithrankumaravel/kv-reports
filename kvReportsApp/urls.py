@@ -30,6 +30,9 @@ urlpatterns = [
     path("api/purity/submit/", submitOrnamentPurityForm, name="submitOrnamentPurityForm"),
 
 
+    # Non-Tagged related pages:
+    path('nonTaggedFormReport/', nonTaggedFormReport, name="nonTaggedFormReport"),
+
     # Office related pages:
     path("employeeTimeSheetManagement/", employeeTimeSheetManagement, name="employeeTimeSheetManagement"),
     path("adminTimeSheetManagement/", adminTimeSheetManagement, name="adminTimeSheetManagement"),

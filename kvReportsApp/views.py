@@ -1347,6 +1347,9 @@ def submitOrnamentPurityForm(request):
         return Response({"status": "success", "Purity": Purity})
 
 
+def nonTaggedFormReport(request):
+    return render(request, "nonTaggedFormReport.html")
+
 
 # ------------------------------ Office Pages ------------------------------
 def employeeTimeSheetApiAction(request):
