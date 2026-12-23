@@ -22,6 +22,8 @@ from .serializers import (
     GoldEstimateInputSerializer,
     GoldEstimateMultipleInputSerializer,
     GoldEstimateRecordSerializer,
+    NonTaggedInputSerializer,
+    NonTaggedRecordSerializer,
     ReportIndexSerializer,
     ReportPayloadSerializer,
     SilverEstimateInputSerializer,
@@ -480,6 +482,124 @@ class GoldEstimateKPadAvailabilityAPI(APIView):
         if is_taken:
             return Response({"available": False, "message": f"The K Pad No. {kpad_no} is not available."})
         return Response({"available": True, "message": f"The K Pad No. {kpad_no} is available."})
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class NonTaggedAPI(APIView):
+    permission_classes = [AllowAny]
+    table_name = "CustomReport.dbo.NonTagged"
+    input_fields = (
+        "DelievaryDate", "DelivaryChallanNo", "Product", "SubProduct", "Pcs", "GrsWt",
+        "SupplierOrAasari", "LotNo", "LotDate", "LotWeight", "CompanyName", "Remarks",
+    )
+    fields = (*input_fields, "WeightDifference", "DaysDifference")
+
+    def _require_session(self, request):
+        if not request.session.get("username"):
+            return Response({"detail": "Authentication required."}, status=401)
+        if request.session.get("loginAdmin") != "NonTagSupplier":
+            return Response({"detail": "This account is not authorized for the Supplier Wise Non-Tagged Report."}, status=403)
+        return None
+
+    @staticmethod
+    def _calculated_values(values):
+        gross_weight = values.get("GrsWt")
+        lot_weight = values.get("LotWeight")
+        weight_difference = (
+            (lot_weight - gross_weight).quantize(Decimal("0.001"))
+            if gross_weight is not None and lot_weight is not None else None
+        )
+        delivery_date = values.get("DelievaryDate")
+        lot_date = values.get("LotDate")
+        days_difference = (lot_date - delivery_date).days if lot_date and delivery_date else None
+        return weight_difference, days_difference
+
+    def get(self, request):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        try:
+            with connections["custom_report"].cursor() as cursor:
+                cursor.execute(f"""
+                    SELECT NonTaggedID, {", ".join(self.fields)}
+                    FROM {self.table_name}
+                    ORDER BY NonTaggedID DESC
+                """)
+                rows = cursor.fetchall()
+        except DatabaseError:
+            return Response({"detail": "Could not read Non-Tagged records. Check the table and server log."}, status=503)
+        records = [dict(zip(("NonTaggedID", *self.fields), row)) for row in rows]
+        return Response({"results": NonTaggedRecordSerializer(records, many=True).data})
+
+    def post(self, request):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        serializer = NonTaggedInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        weight_difference, days_difference = self._calculated_values(values)
+        params = [values.get(field) for field in self.input_fields] + [weight_difference, days_difference]
+        try:
+            with transaction.atomic(using="custom_report"):
+                with connections["custom_report"].cursor() as cursor:
+                    cursor.execute(f"""
+                        INSERT INTO {self.table_name} ({", ".join(self.fields)})
+                        OUTPUT INSERTED.NonTaggedID
+                        VALUES ({", ".join(["%s"] * len(self.fields))})
+                    """, params)
+                    record_id = cursor.fetchone()[0]
+        except DatabaseError:
+            return Response({"detail": "Could not save the Non-Tagged record. Check the table and server log."}, status=503)
+        return Response({"status": "success", "id": record_id}, status=201)
+
+    def put(self, request, record_id=None):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        if not record_id or record_id < 1:
+            return Response({"detail": "A valid Non-Tagged record ID is required."}, status=400)
+        serializer = NonTaggedInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        weight_difference, days_difference = self._calculated_values(values)
+        assignments = ", ".join(f"{field} = %s" for field in self.fields)
+        params = [values.get(field) for field in self.input_fields] + [weight_difference, days_difference, record_id]
+        try:
+            with transaction.atomic(using="custom_report"):
+                with connections["custom_report"].cursor() as cursor:
+                    cursor.execute(f"""
+                        UPDATE {self.table_name}
+                        SET {assignments}
+                        OUTPUT INSERTED.NonTaggedID
+                        WHERE NonTaggedID = %s
+                    """, params)
+                    row = cursor.fetchone()
+        except DatabaseError:
+            return Response({"detail": "Could not update the Non-Tagged record. Check the table and server log."}, status=503)
+        if not row:
+            return Response({"detail": "Non-Tagged record not found."}, status=404)
+        return Response({"status": "success", "id": row[0]})
+
+    def delete(self, request, record_id=None):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        if not record_id or record_id < 1:
+            return Response({"detail": "A valid Non-Tagged record ID is required."}, status=400)
+        try:
+            with connections["custom_report"].cursor() as cursor:
+                cursor.execute(f"""
+                    DELETE FROM {self.table_name}
+                    OUTPUT DELETED.NonTaggedID
+                    WHERE NonTaggedID = %s
+                """, [record_id])
+                row = cursor.fetchone()
+        except DatabaseError:
+            return Response({"detail": "Could not delete the Non-Tagged record. Check the server log."}, status=503)
+        if not row:
+            return Response({"detail": "Non-Tagged record not found."}, status=404)
+        return Response({"status": "success", "id": row[0]})
 
 
 @method_decorator(csrf_protect, name="dispatch")

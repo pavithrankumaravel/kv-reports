@@ -205,3 +205,30 @@ class SilverEstimateRecordSerializer(serializers.Serializer):
     oldGoldValue = serializers.DecimalField(max_digits=18, decimal_places=2)
     balancePaid = serializers.DecimalField(max_digits=18, decimal_places=2)
     remarks = serializers.CharField(allow_blank=True)
+
+
+class NonTaggedInputSerializer(serializers.Serializer):
+    DelievaryDate = serializers.DateField(required=False, allow_null=True, input_formats=["%Y-%m-%d"])
+    DelivaryChallanNo = serializers.CharField(max_length=50, required=False, allow_null=True, allow_blank=True)
+    Product = serializers.CharField(max_length=100, required=False, allow_null=True, allow_blank=True)
+    SubProduct = serializers.CharField(max_length=150, required=False, allow_null=True, allow_blank=True)
+    Pcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    GrsWt = serializers.DecimalField(max_digits=18, decimal_places=3, required=False, allow_null=True)
+    SupplierOrAasari = serializers.CharField(max_length=150, required=False, allow_null=True, allow_blank=True)
+    LotNo = serializers.CharField(max_length=50, required=False, allow_null=True, allow_blank=True)
+    LotDate = serializers.DateField(required=False, allow_null=True, input_formats=["%Y-%m-%d"])
+    LotWeight = serializers.DecimalField(max_digits=18, decimal_places=3, required=False, allow_null=True)
+    CompanyName = serializers.CharField(max_length=100, required=False, allow_null=True, allow_blank=True)
+    Remarks = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
+
+    def validate(self, attrs):
+        for field_name, value in tuple(attrs.items()):
+            if isinstance(value, str):
+                attrs[field_name] = value.strip() or None
+        return attrs
+
+
+class NonTaggedRecordSerializer(NonTaggedInputSerializer):
+    NonTaggedID = serializers.IntegerField(min_value=1)
+    WeightDifference = serializers.DecimalField(max_digits=18, decimal_places=3, required=False, allow_null=True)
+    DaysDifference = serializers.IntegerField(required=False, allow_null=True)

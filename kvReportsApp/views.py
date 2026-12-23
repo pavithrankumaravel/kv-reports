@@ -14,6 +14,7 @@ from .getFunction import round_to_even, round_for_without_chain, normalize_subpr
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo 
 from decimal import getcontext
+from urllib.parse import urlsplit
 import re
 import random
 import hashlib
@@ -971,13 +972,14 @@ def _require_purity_session(request):
 
 def login_view(request):
     next_url = request.POST.get("next") or request.GET.get("next", "")
+    is_non_tag_supplier_login = urlsplit(next_url).path == reverse("nonTaggedFormReport")
 
     if request.method == "POST":
         username = request.POST.get("username")
         password = request.POST.get("password")
 
         query = """
-        SELECT * FROM CustomReport.dbo.LoginTable
+        SELECT LoginUserName, LogInAdmin FROM CustomReport.dbo.LoginTable
         WHERE LoginUserName = %s AND LoginPassWord = %s
         """
 
@@ -985,9 +987,16 @@ def login_view(request):
             cursor.execute(query, [username, password])
             user = cursor.fetchone()
 
+        if user and is_non_tag_supplier_login and (user[1] or "").strip() != "NonTagSupplier":
+            return render(request, "login.html", {
+                "error": "This account is not authorized for the Supplier Wise Non-Tagged Report.",
+                "next": next_url,
+            })
+
         if user:
             # Store session
             request.session['username'] = username
+            request.session['loginAdmin'] = user[1]
             if next_url and url_has_allowed_host_and_scheme(
                 url=next_url,
                 allowed_hosts={request.get_host()},
@@ -1348,7 +1357,15 @@ def submitOrnamentPurityForm(request):
 
 
 def nonTaggedFormReport(request):
-    return render(request, "nonTaggedFormReport.html")
+    if (
+        not request.session.get("username")
+        or request.session.get("loginAdmin") != "NonTagSupplier"
+    ):
+        return redirect_to_login(request.get_full_path(), login_url=reverse("login"))
+    return render(request, "nonTaggedFormReport.html", {
+        "apiUrl": reverse("nonTaggedApi"),
+        "currentDeliveryDate": datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat(),
+    })
 
 
 # ------------------------------ Office Pages ------------------------------

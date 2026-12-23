@@ -1,6 +1,6 @@
 from django.urls import path
 from .views import *
-from .api_views import GoldEstimateAPI, GoldEstimateKPadAvailabilityAPI, GoldEstimateMultipleAPI, SilverEstimateAPI
+from .api_views import GoldEstimateAPI, GoldEstimateKPadAvailabilityAPI, GoldEstimateMultipleAPI, NonTaggedAPI, SilverEstimateAPI
 
 urlpatterns = [
     path('', home, name="home"),
@@ -32,6 +32,8 @@ urlpatterns = [
 
     # Non-Tagged related pages:
     path('nonTaggedFormReport/', nonTaggedFormReport, name="nonTaggedFormReport"),
+    path("api/non-tagged/", NonTaggedAPI.as_view(), name="nonTaggedApi"),
+    path("api/non-tagged/<int:record_id>/", NonTaggedAPI.as_view(), name="nonTaggedDetailApi"),
 
     # Office related pages:
     path("employeeTimeSheetManagement/", employeeTimeSheetManagement, name="employeeTimeSheetManagement"),

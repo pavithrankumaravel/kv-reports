@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% load static %}
+    <link href="{% static 'img/k.svg' %}" rel="icon">
+    <title>Kumaravilas | Supplier Wise Non-Tagged Report</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.8/css/jquery.dataTables.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/buttons/2.4.2/css/buttons.dataTables.min.css" rel="stylesheet">
+    <style>
+        :root { --nt-ink:#1d2a3b; --nt-muted:#738092; --nt-line:#e5e8ed; --nt-gold:#b58127; --nt-canvas:#f5f3ef; }
+        body { margin:0; background:var(--nt-canvas); color:var(--nt-ink); font-family:Inter,"Segoe UI",Arial,sans-serif; }
+        .nt-shell { width:min(1500px,calc(100% - 36px)); margin:0 auto; }
+        .nt-header { padding:28px 0 22px; }
+        .nt-header-top { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
+        .nt-kicker { margin:0 0 8px; color:var(--nt-gold); font-size:11px; font-weight:800; letter-spacing:.17em; text-transform:uppercase; }
+        .nt-header h1 { margin:0; font-size:clamp(30px,4vw,42px); font-weight:750; letter-spacing:-.04em; }
+        .nt-header p:last-child { margin:8px 0 0; color:var(--nt-muted); }
+        .nt-card { margin-bottom:24px; overflow:hidden; border:1px solid var(--nt-line); border-radius:15px; background:#fff; box-shadow:0 12px 35px #352b190d; }
+        .nt-card-heading { padding:17px 21px; border-bottom:1px solid var(--nt-line); background:linear-gradient(110deg,#fffdf8,#fbf8f0); }
+        .nt-card-heading h2 { margin:0; font-size:17px; font-weight:750; }
+        .nt-card-heading p { margin:5px 0 0; color:var(--nt-muted); font-size:13px; }
+        .nt-card-body { padding:21px; }
+        .nt-form-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:15px; }
+        .nt-field { min-width:0; }
+        .nt-field label { display:block; margin-bottom:6px; color:#465266; font-size:12px; font-weight:700; }
+        .nt-field .form-control { min-height:42px; border-color:#dce2e8; color:var(--nt-ink); }
+        .nt-field .form-control:focus { border-color:#d1ad69; box-shadow:0 0 0 .2rem #b581271a; }
+        .nt-field-wide { grid-column:span 2; }
+        .nt-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:18px; padding-top:16px; border-top:1px solid #edf0f3; }
+        .nt-actions .btn { min-height:40px; padding:9px 16px; font-size:13px; font-weight:700; }
+        .btn-nt-primary { border-color:var(--nt-gold); background:var(--nt-gold); color:#fff; }
+        .btn-nt-primary:hover { border-color:#8b611a; background:#8b611a; color:#fff; }
+        #formStatus { color:var(--nt-muted); font-size:13px; }
+        .nt-report-wrap { overflow-x:auto; }
+        #nonTaggedTable { width:100% !important; }
+        #nonTaggedTable th { white-space:nowrap; }
+        #nonTaggedTable td { vertical-align:middle; }
+        .nt-footer { padding:0 0 20px; color:#8d929a; text-align:center; font-size:11px; }
+        @media(max-width:950px) { .nt-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+        @media(max-width:575px) {
+            .nt-shell { width:calc(100% - 22px); }
+            .nt-header { padding-top:20px; }
+            .nt-card-body,.nt-card-heading { padding:15px; }
+            .nt-form-grid { grid-template-columns:1fr; gap:12px; }
+            .nt-field-wide { grid-column:1; }
+            .nt-actions { align-items:stretch; flex-direction:column; }
+            .nt-actions .btn { width:100%; }
+            .nt-header-top { align-items:stretch; flex-direction:column; }
+        }
+    </style>
+</head>
+<body>
+    <header class="nt-shell nt-header">
+        <p class="nt-kicker">KV Reports · Supplier records</p>
+        <h1>Supplier Wise Non-Tagged Form &amp; Report</h1>
+        <p>Record delivery, product, lot, supplier, and weight details in one place.</p>
+        <a class="btn btn-outline-danger mt-3" href="/logout/">Log Out</a>
+    </header>
+
+    <main class="nt-shell pb-4">
+        <section class="nt-card">
+            <div class="nt-card-heading">
+                <h2 id="formHeading">New Non-Tagged Entry</h2>
+                <p>All fields are optional. Gross and lot weights accept three decimal places.</p>
+            </div>
+            <div class="nt-card-body">
+                <form id="nonTaggedForm">
+                    {% csrf_token %}
+                    <input type="hidden" id="recordId">
+                    <div class="nt-form-grid">
+                        <div class="nt-field"><label for="DelievaryDate">Delivery Date</label><input class="form-control" type="date" id="DelievaryDate" value="{{ currentDeliveryDate }}"></div>
+                        <div class="nt-field"><label for="DelivaryChallanNo">Delivery Challan No.</label><input class="form-control" type="text" id="DelivaryChallanNo" maxlength="50"></div>
+                        <div class="nt-field"><label for="Product">Product</label><input class="form-control" type="text" id="Product" maxlength="100"></div>
+                        <div class="nt-field"><label for="SubProduct">Sub Product</label><input class="form-control" type="text" id="SubProduct" maxlength="150"></div>
+                        <div class="nt-field"><label for="Pcs">Pcs</label><input class="form-control" type="number" id="Pcs" min="0" step="1" inputmode="numeric"></div>
+                        <div class="nt-field"><label for="GrsWt">Gross Weight (g)</label><input class="form-control" type="number" id="GrsWt" min="0" step="0.001" inputmode="decimal"></div>
+                        <div class="nt-field"><label for="SupplierOrAasari">Supplier</label><input class="form-control" type="text" id="SupplierOrAasari" maxlength="150"></div>
+                        <div class="nt-field"><label for="LotNo">Lot No.</label><input class="form-control" type="text" id="LotNo" maxlength="50"></div>
+                        <div class="nt-field"><label for="LotDate">Lot Date</label><input class="form-control" type="date" id="LotDate"></div>
+                        <div class="nt-field"><label for="LotWeight">Lot Weight (g)</label><input class="form-control" type="number" id="LotWeight" min="0" step="0.001" inputmode="decimal"></div>
+                        <div class="nt-field"><label for="WeightDifference">Weight Difference (g)</label><input class="form-control" type="text" id="WeightDifference" readonly></div>
+                        <div class="nt-field"><label for="DaysDifference">Days Difference</label><input class="form-control" type="text" id="DaysDifference" readonly></div>
+                        <div class="nt-field"><label for="CompanyName">Company Name</label><input class="form-control" type="text" id="CompanyName" maxlength="100"></div>
+                        <div class="nt-field nt-field-wide"><label for="Remarks">Remarks</label><input class="form-control" type="text" id="Remarks" maxlength="500"></div>
+                    </div>
+                    <div class="nt-actions">
+                        <button class="btn btn-nt-primary" type="submit" id="saveRecord">Save Entry</button>
+                        <button class="btn btn-outline-secondary" type="reset">Clear</button>
+                        <button class="btn btn-outline-secondary d-none" type="button" id="cancelEdit">Cancel Edit</button>
+                        <span id="formStatus" role="status" aria-live="polite"></span>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <section class="nt-card">
+            <div class="nt-card-heading"><h2>Supplier Wise Non-Tagged Report</h2><p>Search, sort, export, edit, or delete saved entries.</p></div>
+            <div class="nt-card-body nt-report-wrap">
+                <table id="nonTaggedTable" class="display table table-striped table-bordered">
+                    <thead><tr>
+                        <th>Delivery Date</th><th>Delivery Challan No.</th><th>Product</th><th>Sub Product</th><th>Pcs</th>
+                        <th>Gross Weight (g)</th><th>Supplier</th><th>Lot No.</th><th>Lot Date</th>
+                        <th>Lot Weight (g)</th><th>Weight Difference (g)</th><th>Days Difference</th><th>Company Name</th><th>Remarks</th><th>Action</th>
+                    </tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <footer class="nt-shell nt-footer">Designed &amp; Developed by Pavithran</footer>
+
+    {{ apiUrl|json_script:"non-tagged-api-url" }}
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/dataTables.buttons.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.html5.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.print.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script>
+        const apiUrl = JSON.parse(document.getElementById("non-tagged-api-url").textContent);
+        const form = document.getElementById("nonTaggedForm");
+        const status = document.getElementById("formStatus");
+        const inputFields = [
+            "DelievaryDate", "DelivaryChallanNo", "Product", "SubProduct", "Pcs", "GrsWt",
+            "SupplierOrAasari", "LotNo", "LotDate", "LotWeight", "CompanyName", "Remarks"
+        ];
+        const tableFields = [...inputFields.slice(0, 10), "WeightDifference", "DaysDifference", ...inputFields.slice(10)];
+        const dateFields = new Set(["DelievaryDate", "LotDate"]);
+        const weightFields = new Set(["GrsWt", "LotWeight"]);
+        const recordsById = new Map();
+        const table = $("#nonTaggedTable").DataTable({
+            scrollX: true,
+            pageLength: 10,
+            lengthMenu: [10, 25, 50, 100],
+            order: [],
+            columnDefs: [{targets: -1, orderable: false, searchable: false}],
+            dom: '<"top"lBf>rt<"bottom"ip><"clear">',
+            buttons: [
+                {extend: "excelHtml5", text: "Excel", exportOptions: {columns: ":not(:last-child)"}},
+                {extend: "print", text: "Print", exportOptions: {columns: ":not(:last-child)"}}
+            ]
+        });
+
+        function escapeHtml(value) {
+            return String(value ?? "").replace(/[&<>"']/g, character => ({
+                "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+            })[character]);
+        }
+
+        function updateCalculatedDifferences() {
+            const gross = document.getElementById("GrsWt").value;
+            const lotWeight = document.getElementById("LotWeight").value;
+            document.getElementById("WeightDifference").value = gross !== "" && lotWeight !== ""
+                ? (Number(lotWeight) - Number(gross)).toFixed(3) : "";
+            const delivery = document.getElementById("DelievaryDate").value;
+            const lotDate = document.getElementById("LotDate").value;
+            document.getElementById("DaysDifference").value = delivery && lotDate
+                ? String((Date.parse(`${lotDate}T00:00:00Z`) - Date.parse(`${delivery}T00:00:00Z`)) / 86400000) : "";
+        }
+
+        ["GrsWt", "LotWeight", "DelievaryDate", "LotDate"].forEach(id => {
+            document.getElementById(id).addEventListener("input", updateCalculatedDifferences);
+            document.getElementById(id).addEventListener("change", updateCalculatedDifferences);
+        });
+
+        async function readResponse(response) {
+            const raw = await response.text();
+            let payload;
+            try { payload = raw ? JSON.parse(raw) : {}; }
+            catch (_) { throw new Error(`Unexpected server response (HTTP ${response.status}). Check the server log.`); }
+            if (!response.ok) throw new Error(payload.detail || JSON.stringify(payload));
+            return payload;
+        }
+
+        async function loadRecords() {
+            status.textContent = "Loading saved records...";
+            try {
+                const payload = await readResponse(await fetch(apiUrl, {headers: {"Accept": "application/json"}}));
+                table.clear();
+                recordsById.clear();
+                payload.results.forEach(record => {
+                    recordsById.set(Number(record.NonTaggedID), record);
+                    const row = tableFields.map(field => {
+                        let value = record[field];
+                        if (weightFields.has(field) && value !== null && value !== "") value = Number(value).toFixed(3);
+                        return escapeHtml(value);
+                    });
+                    row.push(`<div class="text-nowrap"><button type="button" class="btn btn-sm btn-outline-primary edit-record" data-id="${Number(record.NonTaggedID)}">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger delete-record" data-id="${Number(record.NonTaggedID)}">Delete</button></div>`);
+                    table.row.add(row);
+                });
+                table.draw();
+                status.textContent = `${payload.results.length} record(s) loaded.`;
+            } catch (error) {
+                status.textContent = error.message;
+                status.className = "text-danger";
+            }
+        }
+
+        function resetFormState() {
+            document.getElementById("recordId").value = "";
+            document.getElementById("formHeading").textContent = "New Non-Tagged Entry";
+            document.getElementById("saveRecord").textContent = "Save Entry";
+            document.getElementById("cancelEdit").classList.add("d-none");
+        }
+
+        form.addEventListener("reset", () => setTimeout(resetFormState, 0));
+        document.getElementById("cancelEdit").addEventListener("click", () => form.reset());
+
+        form.addEventListener("keydown", event => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            const focused = document.activeElement;
+            const saveButton = document.getElementById("saveRecord");
+            const clearButton = form.querySelector("button[type='reset']");
+            const cancelButton = document.getElementById("cancelEdit");
+            if (focused === saveButton) {
+                saveButton.click();
+                return;
+            }
+            if (focused === clearButton) {
+                clearButton.click();
+                return;
+            }
+            if (focused === cancelButton) {
+                cancelButton.click();
+                return;
+            }
+            const navigable = [...form.querySelectorAll(
+                "input:not([type='hidden']), select, textarea, button[type='submit'], button[type='reset'], button#cancelEdit"
+            )].filter(element => !element.disabled && element.offsetParent !== null);
+            const next = navigable[navigable.indexOf(focused) + 1];
+            if (next) next.focus();
+        });
+
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+            const recordId = document.getElementById("recordId").value;
+            const payload = {};
+            inputFields.forEach(field => {
+                const value = document.getElementById(field).value.trim();
+                payload[field] = value === "" ? null : value;
+            });
+            const saveButton = document.getElementById("saveRecord");
+            saveButton.disabled = true;
+            status.className = "";
+            status.textContent = recordId ? "Updating record..." : "Saving record...";
+            try {
+                const response = await fetch(recordId ? `${apiUrl}${recordId}/` : apiUrl, {
+                    method: recordId ? "PUT" : "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRFToken": form.querySelector("[name=csrfmiddlewaretoken]").value,
+                        "Accept": "application/json"
+                    },
+                    body: JSON.stringify(payload)
+                });
+                await readResponse(response);
+                form.reset();
+                status.className = "text-success";
+                status.textContent = recordId ? "Record updated successfully." : "Record saved successfully.";
+                await loadRecords();
+            } catch (error) {
+                status.className = "text-danger";
+                status.textContent = error.message;
+            } finally {
+                saveButton.disabled = false;
+            }
+        });
+
+        $("#nonTaggedTable tbody").on("click", ".edit-record", function () {
+            const record = recordsById.get(Number(this.dataset.id));
+            if (!record) return;
+            document.getElementById("recordId").value = record.NonTaggedID;
+            inputFields.forEach(field => {
+                document.getElementById(field).value = record[field] ?? "";
+            });
+            updateCalculatedDifferences();
+            document.getElementById("formHeading").textContent = `Edit Non-Tagged Entry #${record.NonTaggedID}`;
+            document.getElementById("saveRecord").textContent = "Update Entry";
+            document.getElementById("cancelEdit").classList.remove("d-none");
+            status.className = "";
+            status.textContent = "Edit the fields above and save your changes.";
+            document.getElementById("DelievaryDate").focus();
+            window.scrollTo({top: 0, behavior: "smooth"});
+        });
+
+        $("#nonTaggedTable tbody").on("click", ".delete-record", async function () {
+            const recordId = Number(this.dataset.id);
+            if (!recordId || !window.confirm("Delete this Non-Tagged record? This cannot be undone.")) return;
+            try {
+                await readResponse(await fetch(`${apiUrl}${recordId}/`, {
+                    method: "DELETE",
+                    headers: {"X-CSRFToken": form.querySelector("[name=csrfmiddlewaretoken]").value, "Accept": "application/json"}
+                }));
+                status.className = "text-success";
+                status.textContent = "Record deleted successfully.";
+                await loadRecords();
+            } catch (error) {
+                status.className = "text-danger";
+                status.textContent = error.message;
+            }
+        });
+
+        loadRecords();
+    </script>
+</body>
+</html>
