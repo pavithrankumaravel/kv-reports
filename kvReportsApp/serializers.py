@@ -232,3 +232,41 @@ class NonTaggedRecordSerializer(NonTaggedInputSerializer):
     NonTaggedID = serializers.IntegerField(min_value=1)
     WeightDifference = serializers.DecimalField(max_digits=18, decimal_places=3, required=False, allow_null=True)
     DaysDifference = serializers.IntegerField(required=False, allow_null=True)
+
+
+class NonTaggedReportFilterSerializer(serializers.Serializer):
+    fromDate = serializers.DateField(required=False, input_formats=["%Y-%m-%d"])
+    toDate = serializers.DateField(required=False, input_formats=["%Y-%m-%d"])
+    supplier = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    product = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    subProduct = serializers.CharField(required=False, allow_blank=True, max_length=150)
+
+    def validate(self, attrs):
+        from_date = attrs.get("fromDate")
+        to_date = attrs.get("toDate")
+        if from_date and to_date and from_date > to_date:
+            raise serializers.ValidationError({"toDate": "To Date must be on or after From Date."})
+        for field_name in ("supplier", "product", "subProduct"):
+            if field_name in attrs:
+                attrs[field_name] = attrs[field_name].strip()
+        return attrs
+
+
+class AasariNonTaggedInputSerializer(serializers.Serializer):
+    DelievaryDate = serializers.DateField(input_formats=["%Y-%m-%d"])
+    SupplierReciptPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    SupplierReciptWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
+    AasariReciptPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    AasariReciptWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
+    SupplierTaggingPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    SupplierTaggingWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
+    AasariTaggingPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    AasariTaggingWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
+
+
+class AasariNonTaggedRecordSerializer(AasariNonTaggedInputSerializer):
+    AasariNonTaggedID = serializers.IntegerField(min_value=1)
+    OpeningPcs = serializers.IntegerField()
+    OpeningWeight = serializers.DecimalField(max_digits=18, decimal_places=3)
+    ClosingPcs = serializers.IntegerField()
+    ClosingWeight = serializers.DecimalField(max_digits=18, decimal_places=3)

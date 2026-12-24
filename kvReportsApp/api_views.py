@@ -16,6 +16,8 @@ from . import views as shared_views
 from .serializers import (
     AdminTimeSheetDeleteSerializer,
     AdminTimeSheetUpdateSerializer,
+    AasariNonTaggedInputSerializer,
+    AasariNonTaggedRecordSerializer,
     EmployeeTimeSheetInputSerializer,
     EstimateDateRangeSerializer,
     GoldEstimateReportFilterSerializer,
@@ -23,6 +25,7 @@ from .serializers import (
     GoldEstimateMultipleInputSerializer,
     GoldEstimateRecordSerializer,
     NonTaggedInputSerializer,
+    NonTaggedReportFilterSerializer,
     NonTaggedRecordSerializer,
     ReportIndexSerializer,
     ReportPayloadSerializer,
@@ -518,13 +521,37 @@ class NonTaggedAPI(APIView):
         auth_error = self._require_session(request)
         if auth_error:
             return auth_error
+        filters = NonTaggedReportFilterSerializer(data=request.query_params)
+        if not filters.is_valid():
+            return Response(filters.errors, status=400)
+
+        conditions = []
+        params = []
+        filter_values = filters.validated_data
+        if filter_values.get("fromDate"):
+            conditions.append("DelievaryDate >= %s")
+            params.append(filter_values["fromDate"])
+        if filter_values.get("toDate"):
+            conditions.append("DelievaryDate <= %s")
+            params.append(filter_values["toDate"])
+        for query_name, column_name in (
+            ("supplier", "SupplierOrAasari"),
+            ("product", "Product"),
+            ("subProduct", "SubProduct"),
+        ):
+            value = filter_values.get(query_name)
+            if value:
+                conditions.append(f"{column_name} = %s")
+                params.append(value)
+        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         try:
             with connections["custom_report"].cursor() as cursor:
                 cursor.execute(f"""
                     SELECT NonTaggedID, {", ".join(self.fields)}
                     FROM {self.table_name}
+                    {where_clause}
                     ORDER BY NonTaggedID DESC
-                """)
+                """, params)
                 rows = cursor.fetchall()
         except DatabaseError:
             return Response({"detail": "Could not read Non-Tagged records. Check the table and server log."}, status=503)
@@ -601,6 +628,202 @@ class NonTaggedAPI(APIView):
             return Response({"detail": "Non-Tagged record not found."}, status=404)
         return Response({"status": "success", "id": row[0]})
 
+
+@method_decorator(csrf_protect, name="dispatch")
+class AasariNonTaggedAPI(APIView):
+    permission_classes = [AllowAny]
+    table_name = "CustomReport.dbo.AasariWiseNonTagged"
+    input_fields = (
+        "DelievaryDate", "SupplierReciptPcs", "SupplierReciptWeight",
+        "AasariReciptPcs", "AasariReciptWeight", "SupplierTaggingPcs",
+        "SupplierTaggingWeight", "AasariTaggingPcs", "AasariTaggingWeight",
+    )
+    movement_fields = input_fields[1:]
+
+    def _require_session(self, request):
+        if not request.session.get("username"):
+            return Response({"detail": "Authentication required."}, status=401)
+        if request.session.get("loginAdmin") != "NonTagSupplier":
+            return Response({"detail": "This account is not authorized for Aasari Wise Non-Tagged records."}, status=403)
+        return None
+
+    @staticmethod
+    def _acquire_balance_lock(cursor):
+        cursor.execute("""
+            DECLARE @LockResult int;
+            EXEC @LockResult = sys.sp_getapplock
+                @Resource = %s,
+                @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction',
+                @LockTimeout = 10000;
+            SELECT @LockResult;
+        """, ["AasariWiseNonTaggedBalance"])
+        result = cursor.fetchone()[0]
+        if result < 0:
+            raise RuntimeError("Aasari balance update lock could not be acquired.")
+
+    @staticmethod
+    def _movement_values(values):
+        normalized = {}
+        for field in AasariNonTaggedAPI.movement_fields:
+            value = values.get(field)
+            normalized[field] = value if value is not None else (Decimal("0.000") if "Weight" in field else 0)
+        return normalized
+
+    @classmethod
+    def _closing_values(cls, opening_pcs, opening_weight, movements):
+        closing_pcs = opening_pcs
+        closing_weight = opening_weight
+        for receipt_field, tagging_field in (
+            ("SupplierReciptPcs", "SupplierTaggingPcs"),
+            ("AasariReciptPcs", "AasariTaggingPcs"),
+        ):
+            closing_pcs += movements[receipt_field] - movements[tagging_field]
+        for receipt_field, tagging_field in (
+            ("SupplierReciptWeight", "SupplierTaggingWeight"),
+            ("AasariReciptWeight", "AasariTaggingWeight"),
+        ):
+            closing_weight += movements[receipt_field] - movements[tagging_field]
+        return closing_pcs, closing_weight.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+
+    @staticmethod
+    def _opening_before(cursor, delivery_date):
+        cursor.execute(f"""
+            SELECT TOP 1 ClosingPcs, ClosingWeight
+            FROM {AasariNonTaggedAPI.table_name}
+            WHERE DelievaryDate < %s
+            ORDER BY DelievaryDate DESC
+        """, [delivery_date])
+        previous = cursor.fetchone()
+        return (previous[0], previous[1]) if previous else (0, Decimal("0.000"))
+
+    @classmethod
+    def _recalculate_from(cls, cursor, delivery_date):
+        opening_pcs, opening_weight = cls._opening_before(cursor, delivery_date)
+        cursor.execute(f"""
+            SELECT AasariNonTaggedID, DelievaryDate, {", ".join(cls.movement_fields)}
+            FROM {cls.table_name}
+            WHERE DelievaryDate >= %s
+            ORDER BY DelievaryDate ASC
+        """, [delivery_date])
+        records = cursor.fetchall()
+        for record in records:
+            record_id, current_date, *raw_movements = record
+            movements = dict(zip(cls.movement_fields, raw_movements))
+            movements = cls._movement_values(movements)
+            closing_pcs, closing_weight = cls._closing_values(opening_pcs, opening_weight, movements)
+            cursor.execute(f"""
+                UPDATE {cls.table_name}
+                SET OpeningPcs = %s, OpeningWeight = %s, ClosingPcs = %s, ClosingWeight = %s
+                WHERE AasariNonTaggedID = %s
+            """, [opening_pcs, opening_weight, closing_pcs, closing_weight, record_id])
+            opening_pcs, opening_weight = closing_pcs, closing_weight
+
+    def get(self, request):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        try:
+            with connections["custom_report"].cursor() as cursor:
+                cursor.execute(f"""
+                    SELECT AasariNonTaggedID, DelievaryDate, OpeningPcs, OpeningWeight,
+                           {", ".join(self.movement_fields)}, ClosingPcs, ClosingWeight
+                    FROM {self.table_name}
+                    ORDER BY DelievaryDate DESC
+                """)
+                rows = cursor.fetchall()
+        except DatabaseError:
+            return Response({"detail": "Could not read Aasari Wise Non-Tagged records. Check the table and server log."}, status=503)
+        fields = ("AasariNonTaggedID", "DelievaryDate", "OpeningPcs", "OpeningWeight", *self.movement_fields, "ClosingPcs", "ClosingWeight")
+        return Response({"results": AasariNonTaggedRecordSerializer([dict(zip(fields, row)) for row in rows], many=True).data})
+
+    def post(self, request):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        serializer = AasariNonTaggedInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        movements = self._movement_values(values)
+        try:
+            with transaction.atomic(using="custom_report"):
+                with connections["custom_report"].cursor() as cursor:
+                    self._acquire_balance_lock(cursor)
+                    cursor.execute(f"SELECT AasariNonTaggedID FROM {self.table_name} WHERE DelievaryDate = %s", [values["DelievaryDate"]])
+                    if cursor.fetchone():
+                        return Response({"detail": "A report row already exists for this delivery date. Edit that row instead."}, status=409)
+                    opening_pcs, opening_weight = self._opening_before(cursor, values["DelievaryDate"])
+                    closing_pcs, closing_weight = self._closing_values(opening_pcs, opening_weight, movements)
+                    fields = (*self.input_fields, "OpeningPcs", "OpeningWeight", "ClosingPcs", "ClosingWeight")
+                    params = [values["DelievaryDate"], *[movements[field] for field in self.movement_fields], opening_pcs, opening_weight, closing_pcs, closing_weight]
+                    cursor.execute(f"""
+                        INSERT INTO {self.table_name} ({", ".join(fields)})
+                        OUTPUT INSERTED.AasariNonTaggedID
+                        VALUES ({", ".join(["%s"] * len(fields))})
+                    """, params)
+                    record_id = cursor.fetchone()[0]
+                    self._recalculate_from(cursor, values["DelievaryDate"])
+        except DatabaseError:
+            return Response({"detail": "Could not save the Aasari Wise Non-Tagged record. Check the table and server log."}, status=503)
+        except RuntimeError:
+            return Response({"detail": "The balance is being updated by another request. Try again."}, status=409)
+        return Response({"status": "success", "id": record_id}, status=201)
+
+    def put(self, request, record_id=None):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        if not record_id or record_id < 1:
+            return Response({"detail": "A valid Aasari Non-Tagged record ID is required."}, status=400)
+        serializer = AasariNonTaggedInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        movements = self._movement_values(values)
+        try:
+            with transaction.atomic(using="custom_report"):
+                with connections["custom_report"].cursor() as cursor:
+                    self._acquire_balance_lock(cursor)
+                    cursor.execute(f"SELECT DelievaryDate FROM {self.table_name} WHERE AasariNonTaggedID = %s", [record_id])
+                    previous = cursor.fetchone()
+                    if not previous:
+                        return Response({"detail": "Aasari Non-Tagged record not found."}, status=404)
+                    old_date = previous[0]
+                    cursor.execute(f"""
+                        SELECT AasariNonTaggedID FROM {self.table_name}
+                        WHERE DelievaryDate = %s AND AasariNonTaggedID <> %s
+                    """, [values["DelievaryDate"], record_id])
+                    if cursor.fetchone():
+                        return Response({"detail": "A report row already exists for this delivery date."}, status=409)
+                    assignments = ", ".join(f"{field} = %s" for field in self.input_fields)
+                    cursor.execute(f"UPDATE {self.table_name} SET {assignments} WHERE AasariNonTaggedID = %s", [values.get(field) if field == "DelievaryDate" else movements[field] for field in self.input_fields] + [record_id])
+                    self._recalculate_from(cursor, min(old_date, values["DelievaryDate"]))
+        except DatabaseError:
+            return Response({"detail": "Could not update the Aasari Wise Non-Tagged record. Check the table and server log."}, status=503)
+        except RuntimeError:
+            return Response({"detail": "The balance is being updated by another request. Try again."}, status=409)
+        return Response({"status": "success", "id": record_id})
+
+    def delete(self, request, record_id=None):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        if not record_id or record_id < 1:
+            return Response({"detail": "A valid Aasari Non-Tagged record ID is required."}, status=400)
+        try:
+            with transaction.atomic(using="custom_report"):
+                with connections["custom_report"].cursor() as cursor:
+                    self._acquire_balance_lock(cursor)
+                    cursor.execute(f"SELECT DelievaryDate FROM {self.table_name} WHERE AasariNonTaggedID = %s", [record_id])
+                    existing = cursor.fetchone()
+                    if not existing:
+                        return Response({"detail": "Aasari Non-Tagged record not found."}, status=404)
+                    cursor.execute(f"DELETE FROM {self.table_name} WHERE AasariNonTaggedID = %s", [record_id])
+                    self._recalculate_from(cursor, existing[0])
+        except DatabaseError:
+            return Response({"detail": "Could not delete the Aasari Wise Non-Tagged record. Check the table and server log."}, status=503)
+        except RuntimeError:
+            return Response({"detail": "The balance is being updated by another request. Try again."}, status=409)
+        return Response({"status": "success", "id": record_id})
 
 @method_decorator(csrf_protect, name="dispatch")
 class GoldEstimateMultipleAPI(APIView):

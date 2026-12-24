@@ -1,6 +1,6 @@
 from django.urls import path
 from .views import *
-from .api_views import GoldEstimateAPI, GoldEstimateKPadAvailabilityAPI, GoldEstimateMultipleAPI, NonTaggedAPI, SilverEstimateAPI
+from .api_views import AasariNonTaggedAPI, GoldEstimateAPI, GoldEstimateKPadAvailabilityAPI, GoldEstimateMultipleAPI, NonTaggedAPI, SilverEstimateAPI
 
 urlpatterns = [
     path('', home, name="home"),
@@ -34,6 +34,9 @@ urlpatterns = [
     path('nonTaggedFormReport/', nonTaggedFormReport, name="nonTaggedFormReport"),
     path("api/non-tagged/", NonTaggedAPI.as_view(), name="nonTaggedApi"),
     path("api/non-tagged/<int:record_id>/", NonTaggedAPI.as_view(), name="nonTaggedDetailApi"),
+    path('aasariNonTaggedFormReport/', aasariNonTaggedFormReport, name="aasariNonTaggedFormReport"),
+    path("api/aasari-non-tagged/", AasariNonTaggedAPI.as_view(), name="aasariNonTaggedApi"),
+    path("api/aasari-non-tagged/<int:record_id>/", AasariNonTaggedAPI.as_view(), name="aasariNonTaggedDetailApi"),
 
     # Office related pages:
     path("employeeTimeSheetManagement/", employeeTimeSheetManagement, name="employeeTimeSheetManagement"),

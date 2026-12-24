@@ -972,7 +972,32 @@ def _require_purity_session(request):
 
 def login_view(request):
     next_url = request.POST.get("next") or request.GET.get("next", "")
-    is_non_tag_supplier_login = urlsplit(next_url).path == reverse("nonTaggedFormReport")
+    destination_path = urlsplit(next_url).path
+    login_pages = {
+        reverse("ornamentWastageMaster"): {
+            "name": "Ornament Wastage Master",
+            "description": "Sign in to manage ornament wastage details.",
+        },
+        reverse("ornamentPurityFormReport"): {
+            "name": "Ornament Purity Form & Report",
+            "description": "Sign in to manage ornament details and review purity reports.",
+        },
+        reverse("nonTaggedFormReport"): {
+            "name": "Supplier Wise Non-Tagged Report",
+            "description": "Sign in to manage supplier non-tagged records and reports.",
+        },
+        reverse("aasariNonTaggedFormReport"): {
+            "name": "Aasari Wise Non-Tagged Form & Report",
+            "description": "Sign in to manage Aasari receipt, tagging, and balance records.",
+        },
+    }
+    login_page = login_pages.get(destination_path, {
+        "name": "Ornament Purity Form & Report",
+        "description": "Sign in to manage ornament details and review purity reports.",
+    })
+    login_context = {"next": next_url, **login_page}
+    is_non_tag_supplier_login = destination_path == reverse("nonTaggedFormReport")
+    is_aasari_non_tagged_login = destination_path == reverse("aasariNonTaggedFormReport")
 
     if request.method == "POST":
         username = request.POST.get("username")
@@ -989,8 +1014,13 @@ def login_view(request):
 
         if user and is_non_tag_supplier_login and (user[1] or "").strip() != "NonTagSupplier":
             return render(request, "login.html", {
+                **login_context,
                 "error": "This account is not authorized for the Supplier Wise Non-Tagged Report.",
-                "next": next_url,
+            })
+        if user and is_aasari_non_tagged_login and (user[1] or "").strip() != "NonTagSupplier":
+            return render(request, "login.html", {
+                **login_context,
+                "error": "This account is not authorized for the Aasari Wise Non-Tagged Report.",
             })
 
         if user:
@@ -1005,9 +1035,9 @@ def login_view(request):
                 return redirect(next_url)
             return redirect('ornamentPurityFormReport')
         else:
-            return render(request, "login.html", {"error": "Invalid credentials", "next": next_url})
+            return render(request, "login.html", {**login_context, "error": "Invalid credentials"})
 
-    return render(request, "login.html", {"next": next_url})
+    return render(request, "login.html", login_context)
 
 def logout_view(request):
     request.session.flush()
@@ -1364,6 +1394,18 @@ def nonTaggedFormReport(request):
         return redirect_to_login(request.get_full_path(), login_url=reverse("login"))
     return render(request, "nonTaggedFormReport.html", {
         "apiUrl": reverse("nonTaggedApi"),
+        "currentDeliveryDate": datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat(),
+    })
+
+
+def aasariNonTaggedFormReport(request):
+    if (
+        not request.session.get("username")
+        or request.session.get("loginAdmin") != "NonTagSupplier"
+    ):
+        return redirect_to_login(request.get_full_path(), login_url=reverse("login"))
+    return render(request, "aasariNonTaggedFormReport.html", {
+        "apiUrl": reverse("aasariNonTaggedApi"),
         "currentDeliveryDate": datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat(),
     })
 

@@ -35,16 +35,22 @@
         .btn-nt-primary:hover { border-color:#8b611a; background:#8b611a; color:#fff; }
         #formStatus { color:var(--nt-muted); font-size:13px; }
         .nt-report-wrap { overflow-x:auto; }
+        .nt-report-filters { display:grid; grid-template-columns:repeat(5,minmax(130px,1fr)) auto; align-items:end; gap:12px; margin-bottom:18px; }
+        .nt-report-filters .nt-field .form-control { min-height:42px; }
+        .nt-filter-actions { display:flex; gap:8px; }
+        #reportCount { margin-left:auto; color:var(--nt-muted); font-size:13px; white-space:nowrap; }
         #nonTaggedTable { width:100% !important; }
         #nonTaggedTable th { white-space:nowrap; }
         #nonTaggedTable td { vertical-align:middle; }
         .nt-footer { padding:0 0 20px; color:#8d929a; text-align:center; font-size:11px; }
         @media(max-width:950px) { .nt-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+        @media(max-width:950px) { .nt-report-filters { grid-template-columns:repeat(3,minmax(0,1fr)); } }
         @media(max-width:575px) {
             .nt-shell { width:calc(100% - 22px); }
             .nt-header { padding-top:20px; }
             .nt-card-body,.nt-card-heading { padding:15px; }
             .nt-form-grid { grid-template-columns:1fr; gap:12px; }
+            .nt-report-filters { grid-template-columns:1fr; }
             .nt-field-wide { grid-column:1; }
             .nt-actions { align-items:stretch; flex-direction:column; }
             .nt-actions .btn { width:100%; }
@@ -99,6 +105,15 @@
         <section class="nt-card">
             <div class="nt-card-heading"><h2>Supplier Wise Non-Tagged Report</h2><p>Search, sort, export, edit, or delete saved entries.</p></div>
             <div class="nt-card-body nt-report-wrap">
+                <div class="nt-report-filters" aria-label="Report filters">
+                    <div class="nt-field"><label for="filterFromDate">From Date</label><input class="form-control" type="date" id="filterFromDate"></div>
+                    <div class="nt-field"><label for="filterToDate">To Date</label><input class="form-control" type="date" id="filterToDate"></div>
+                    <div class="nt-field"><label for="filterSupplier">Supplier</label><select class="form-select" id="filterSupplier"><option value="">All</option></select></div>
+                    <div class="nt-field"><label for="filterProduct">Product</label><select class="form-select" id="filterProduct"><option value="">All</option></select></div>
+                    <div class="nt-field"><label for="filterSubProduct">SubProduct</label><select class="form-select" id="filterSubProduct"><option value="">All</option></select></div>
+                    <div class="nt-filter-actions"><button class="btn btn-nt-primary" type="button" id="applyReportFilters">Search</button><button class="btn btn-outline-secondary" type="button" id="clearReportFilters">Clear</button></div>
+                    <span id="reportCount" role="status" aria-live="polite"></span>
+                </div>
                 <table id="nonTaggedTable" class="display table table-striped table-bordered">
                     <thead><tr>
                         <th>Delivery Date</th><th>Delivery Challan No.</th><th>Product</th><th>Sub Product</th><th>Pcs</th>
@@ -131,6 +146,8 @@
         const dateFields = new Set(["DelievaryDate", "LotDate"]);
         const weightFields = new Set(["GrsWt", "LotWeight"]);
         const recordsById = new Map();
+        let allRecords = [];
+        let filterOptionsLoaded = false;
         const table = $("#nonTaggedTable").DataTable({
             scrollX: true,
             pageLength: 10,
@@ -166,6 +183,43 @@
             document.getElementById(id).addEventListener("change", updateCalculatedDifferences);
         });
 
+        function updateFilterOptions(selectId, values) {
+            const select = document.getElementById(selectId);
+            const selectedValue = select.value;
+            const uniqueValues = [...new Set(values.map(value => String(value ?? "").trim()).filter(Boolean))]
+                .sort((left, right) => left.localeCompare(right));
+            select.replaceChildren(new Option("All", ""));
+            uniqueValues.forEach(value => select.add(new Option(value, value)));
+            if (uniqueValues.includes(selectedValue)) select.value = selectedValue;
+        }
+
+        function renderRecords(records) {
+            table.clear();
+            records.forEach(record => {
+                const row = tableFields.map(field => {
+                    let value = record[field];
+                    if (weightFields.has(field) || field === "WeightDifference") {
+                        if (value !== null && value !== "") value = Number(value).toFixed(3);
+                    }
+                    return escapeHtml(value);
+                });
+                row.push(`<div class="text-nowrap"><button type="button" class="btn btn-sm btn-outline-primary edit-record" data-id="${Number(record.NonTaggedID)}">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger delete-record" data-id="${Number(record.NonTaggedID)}">Delete</button></div>`);
+                table.row.add(row);
+            });
+            table.draw();
+            document.getElementById("reportCount").textContent = `${records.length} record(s) shown.`;
+        }
+
+        document.getElementById("applyReportFilters").addEventListener("click", () => loadRecords());
+        document.getElementById("clearReportFilters").addEventListener("click", () => {
+            document.getElementById("filterFromDate").value = "";
+            document.getElementById("filterToDate").value = "";
+            ["filterSupplier", "filterProduct", "filterSubProduct"].forEach(id => {
+                document.getElementById(id).value = "";
+            });
+            loadRecords();
+        });
+
         async function readResponse(response) {
             const raw = await response.text();
             let payload;
@@ -178,20 +232,30 @@
         async function loadRecords() {
             status.textContent = "Loading saved records...";
             try {
-                const payload = await readResponse(await fetch(apiUrl, {headers: {"Accept": "application/json"}}));
-                table.clear();
+                const query = new URLSearchParams();
+                [
+                    ["fromDate", "filterFromDate"], ["toDate", "filterToDate"],
+                    ["supplier", "filterSupplier"], ["product", "filterProduct"],
+                    ["subProduct", "filterSubProduct"]
+                ].forEach(([parameter, elementId]) => {
+                    const value = document.getElementById(elementId).value;
+                    if (value) query.set(parameter, value);
+                });
+                const queryString = query.toString();
+                const requestUrl = queryString ? `${apiUrl}?${queryString}` : apiUrl;
+                const payload = await readResponse(await fetch(requestUrl, {headers: {"Accept": "application/json"}}));
                 recordsById.clear();
                 payload.results.forEach(record => {
                     recordsById.set(Number(record.NonTaggedID), record);
-                    const row = tableFields.map(field => {
-                        let value = record[field];
-                        if (weightFields.has(field) && value !== null && value !== "") value = Number(value).toFixed(3);
-                        return escapeHtml(value);
-                    });
-                    row.push(`<div class="text-nowrap"><button type="button" class="btn btn-sm btn-outline-primary edit-record" data-id="${Number(record.NonTaggedID)}">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger delete-record" data-id="${Number(record.NonTaggedID)}">Delete</button></div>`);
-                    table.row.add(row);
                 });
-                table.draw();
+                if (!filterOptionsLoaded) {
+                    allRecords = payload.results;
+                    updateFilterOptions("filterSupplier", allRecords.map(record => record.SupplierOrAasari));
+                    updateFilterOptions("filterProduct", allRecords.map(record => record.Product));
+                    updateFilterOptions("filterSubProduct", allRecords.map(record => record.SubProduct));
+                    filterOptionsLoaded = true;
+                }
+                renderRecords(payload.results);
                 status.textContent = `${payload.results.length} record(s) loaded.`;
             } catch (error) {
                 status.textContent = error.message;

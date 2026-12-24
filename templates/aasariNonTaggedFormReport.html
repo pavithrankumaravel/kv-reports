@@ -1,0 +1,205 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% load static %}
+    <link href="{% static 'img/k.svg' %}" rel="icon">
+    <title>Kumaravilas | Aasari Wise Non-Tagged Form &amp; Report</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.8/css/jquery.dataTables.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/buttons/2.4.2/css/buttons.dataTables.min.css" rel="stylesheet">
+    <style>
+        :root { --ink:#1d2a3b; --muted:#738092; --line:#e5e8ed; --gold:#b58127; --canvas:#f5f3ef; }
+        body { margin:0; background:var(--canvas); color:var(--ink); font-family:Inter,"Segoe UI",Arial,sans-serif; }
+        .shell { width:min(1500px,calc(100% - 36px)); margin:0 auto; }
+        .page-header { display:flex; justify-content:space-between; align-items:flex-start; gap:20px; padding:28px 0 22px; }
+        .eyebrow { margin:0 0 8px; color:var(--gold); font-size:11px; font-weight:800; letter-spacing:.17em; text-transform:uppercase; }
+        h1 { margin:0; font-size:clamp(30px,4vw,42px); font-weight:750; letter-spacing:-.04em; }
+        .subheading { margin:8px 0 0; color:var(--muted); }
+        .card-panel { margin-bottom:24px; overflow:hidden; border:1px solid var(--line); border-radius:15px; background:#fff; box-shadow:0 12px 35px #352b190d; }
+        .card-heading { padding:17px 21px; border-bottom:1px solid var(--line); background:linear-gradient(110deg,#fffdf8,#fbf8f0); }
+        .card-heading h2 { margin:0; font-size:17px; font-weight:750; }
+        .card-heading p { margin:5px 0 0; color:var(--muted); font-size:13px; }
+        .card-body { padding:21px; }
+        .form-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:15px; }
+        .field { min-width:0; }
+        .field label { display:block; margin-bottom:6px; color:#465266; font-size:12px; font-weight:700; }
+        .field .form-control { min-height:42px; border-color:#dce2e8; color:var(--ink); }
+        .actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:18px; padding-top:16px; border-top:1px solid #edf0f3; }
+        .actions .btn { min-height:40px; padding:9px 16px; font-size:13px; font-weight:700; }
+        .btn-main { border-color:var(--gold); background:var(--gold); color:#fff; }
+        .btn-main:hover { border-color:#8b611a; background:#8b611a; color:#fff; }
+        #formStatus { color:var(--muted); font-size:13px; }
+        .table-wrap { overflow-x:auto; }
+        #aasariTable { width:100% !important; }
+        #aasariTable th { white-space:nowrap; }
+        #aasariTable td { vertical-align:middle; }
+        .footer { padding:0 0 20px; color:#8d929a; text-align:center; font-size:11px; }
+        @media(max-width:950px) { .form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+        @media(max-width:575px) {
+            .shell { width:calc(100% - 22px); }
+            .page-header { flex-direction:column; padding-top:20px; }
+            .card-body,.card-heading { padding:15px; }
+            .form-grid { grid-template-columns:1fr; gap:12px; }
+            .actions { align-items:stretch; flex-direction:column; }
+            .actions .btn { width:100%; }
+        }
+    </style>
+</head>
+<body>
+    <header class="shell page-header">
+        <div>
+            <p class="eyebrow">KV Reports · Aasari records</p>
+            <h1>Aasari Wise Non-Tagged Form &amp; Report</h1>
+            <p class="subheading">Track daily receipts, tagging, and running balances.</p>
+        </div>
+        <a class="btn btn-outline-danger" href="/logout/">Log Out</a>
+    </header>
+    <main class="shell pb-4">
+        <section class="card-panel">
+            <div class="card-heading">
+                <h2 id="formHeading">New Aasari Non-Tagged Entry</h2>
+                <p>Enter daily receipts and tagging. Opening and closing balances are calculated and stored automatically.</p>
+            </div>
+            <div class="card-body">
+                <form id="aasariForm">
+                    {% csrf_token %}
+                    <input type="hidden" id="recordId">
+                    <div class="form-grid">
+                        <div class="field"><label for="DelievaryDate">Delivery Date</label><input class="form-control" type="date" id="DelievaryDate" value="{{ currentDeliveryDate }}" required></div>
+                        <div class="field"><label for="SupplierReciptPcs">Supplier Receipt Pcs</label><input class="form-control" type="number" min="0" step="1" id="SupplierReciptPcs"></div>
+                        <div class="field"><label for="SupplierReciptWeight">Supplier Receipt Weight (g)</label><input class="form-control" type="number" min="0" step="0.001" id="SupplierReciptWeight"></div>
+                        <div class="field"><label for="AasariReciptPcs">Aasari Receipt Pcs</label><input class="form-control" type="number" min="0" step="1" id="AasariReciptPcs"></div>
+                        <div class="field"><label for="AasariReciptWeight">Aasari Receipt Weight (g)</label><input class="form-control" type="number" min="0" step="0.001" id="AasariReciptWeight"></div>
+                        <div class="field"><label for="SupplierTaggingPcs">Supplier Tagging Pcs</label><input class="form-control" type="number" min="0" step="1" id="SupplierTaggingPcs"></div>
+                        <div class="field"><label for="SupplierTaggingWeight">Supplier Tagging Weight (g)</label><input class="form-control" type="number" min="0" step="0.001" id="SupplierTaggingWeight"></div>
+                        <div class="field"><label for="AasariTaggingPcs">Aasari Tagging Pcs</label><input class="form-control" type="number" min="0" step="1" id="AasariTaggingPcs"></div>
+                        <div class="field"><label for="AasariTaggingWeight">Aasari Tagging Weight (g)</label><input class="form-control" type="number" min="0" step="0.001" id="AasariTaggingWeight"></div>
+                    </div>
+                    <div class="actions">
+                        <button class="btn btn-main" type="submit" id="saveRecord">Save Entry</button>
+                        <button class="btn btn-outline-secondary" type="reset">Clear</button>
+                        <button class="btn btn-outline-secondary d-none" type="button" id="cancelEdit">Cancel Edit</button>
+                        <span id="formStatus" role="status" aria-live="polite"></span>
+                    </div>
+                </form>
+            </div>
+        </section>
+        <section class="card-panel">
+            <div class="card-heading"><h2>Aasari Wise Non-Tagged Records</h2><p>Opening and closing balances follow the latest earlier report date.</p></div>
+            <div class="card-body table-wrap">
+                <table id="aasariTable" class="display table table-striped table-bordered">
+                    <thead><tr>
+                        <th>Delivery Date</th><th>Opening Pcs</th><th>Opening Weight (g)</th>
+                        <th>Supplier Receipt Pcs</th><th>Supplier Receipt Weight (g)</th>
+                        <th>Aasari Receipt Pcs</th><th>Aasari Receipt Weight (g)</th>
+                        <th>Supplier Tagging Pcs</th><th>Supplier Tagging Weight (g)</th>
+                        <th>Aasari Tagging Pcs</th><th>Aasari Tagging Weight (g)</th>
+                        <th>Closing Pcs</th><th>Closing Weight (g)</th><th>Action</th>
+                    </tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <footer class="shell footer">Designed &amp; Developed by Pavithran</footer>
+    {{ apiUrl|json_script:"aasari-nontagged-api-url" }}
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/dataTables.buttons.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.html5.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.print.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script>
+        const apiUrl = JSON.parse(document.getElementById("aasari-nontagged-api-url").textContent);
+        const form = document.getElementById("aasariForm");
+        const status = document.getElementById("formStatus");
+        const inputFields = ["DelievaryDate", "SupplierReciptPcs", "SupplierReciptWeight", "AasariReciptPcs", "AasariReciptWeight", "SupplierTaggingPcs", "SupplierTaggingWeight", "AasariTaggingPcs", "AasariTaggingWeight"];
+        const tableFields = ["DelievaryDate", "OpeningPcs", "OpeningWeight", ...inputFields.slice(1), "ClosingPcs", "ClosingWeight"];
+        const decimalFields = new Set(["OpeningWeight", "SupplierReciptWeight", "AasariReciptWeight", "SupplierTaggingWeight", "AasariTaggingWeight", "ClosingWeight"]);
+        const recordsById = new Map();
+        const table = $("#aasariTable").DataTable({
+            scrollX:true, pageLength:10, lengthMenu:[10,25,50,100], order:[[0,"desc"]],
+            columnDefs:[{targets:-1,orderable:false,searchable:false}], dom:'<"top"lBf>rt<"bottom"ip><"clear">',
+            buttons:[
+                {extend:"excelHtml5",text:"Excel",exportOptions:{columns:":not(:last-child)"}},
+                {extend:"print",text:"Print",exportOptions:{columns:":not(:last-child)"}}
+            ]
+        });
+        function escapeHtml(value) {
+            return String(value ?? "").replace(/[&<>"']/g, character => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[character]);
+        }
+        async function readResponse(response) {
+            const raw = await response.text();
+            let payload;
+            try { payload = raw ? JSON.parse(raw) : {}; }
+            catch (_) { throw new Error(`Unexpected server response (HTTP ${response.status}). Check the server log.`); }
+            if (!response.ok) throw new Error(payload.detail || JSON.stringify(payload));
+            return payload;
+        }
+        async function loadRecords() {
+            status.textContent = "Loading records...";
+            try {
+                const payload = await readResponse(await fetch(apiUrl,{headers:{"Accept":"application/json"}}));
+                recordsById.clear();
+                table.clear();
+                payload.results.forEach(record => {
+                    recordsById.set(Number(record.AasariNonTaggedID),record);
+                    const row = tableFields.map(field => {
+                        let value = record[field];
+                        if (decimalFields.has(field) && value !== null && value !== "") value = Number(value).toFixed(3);
+                        return escapeHtml(value);
+                    });
+                    row.push(`<div class="text-nowrap"><button type="button" class="btn btn-sm btn-outline-primary edit-record" data-id="${Number(record.AasariNonTaggedID)}">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger delete-record" data-id="${Number(record.AasariNonTaggedID)}">Delete</button></div>`);
+                    table.row.add(row);
+                });
+                table.draw();
+                status.textContent = `${payload.results.length} record(s) loaded.`;
+            } catch (error) { status.className="text-danger"; status.textContent=error.message; }
+        }
+        form.addEventListener("reset",() => setTimeout(() => {
+            document.getElementById("recordId").value="";
+            document.getElementById("formHeading").textContent="New Aasari Non-Tagged Entry";
+            document.getElementById("saveRecord").textContent="Save Entry";
+            document.getElementById("cancelEdit").classList.add("d-none");
+        },0));
+        document.getElementById("cancelEdit").addEventListener("click",() => form.reset());
+        form.addEventListener("submit",async event => {
+            event.preventDefault();
+            const recordId=document.getElementById("recordId").value;
+            const payload={};
+            inputFields.forEach(field => { const value=document.getElementById(field).value.trim(); payload[field]=value===""?null:value; });
+            const button=document.getElementById("saveRecord"); button.disabled=true;
+            status.className=""; status.textContent=recordId?"Updating record...":"Saving record...";
+            try {
+                await readResponse(await fetch(recordId?`${apiUrl}${recordId}/`:apiUrl,{
+                    method:recordId?"PUT":"POST",
+                    headers:{"Content-Type":"application/json","X-CSRFToken":form.querySelector("[name=csrfmiddlewaretoken]").value,"Accept":"application/json"},
+                    body:JSON.stringify(payload)
+                }));
+                form.reset(); await loadRecords();
+            } catch(error) { status.className="text-danger"; status.textContent=error.message; }
+            finally { button.disabled=false; }
+        });
+        $("#aasariTable tbody").on("click",".edit-record",function(){
+            const record=recordsById.get(Number(this.dataset.id)); if(!record)return;
+            document.getElementById("recordId").value=record.AasariNonTaggedID;
+            inputFields.forEach(field => { document.getElementById(field).value=record[field]??""; });
+            document.getElementById("formHeading").textContent=`Edit Aasari Non-Tagged Entry #${record.AasariNonTaggedID}`;
+            document.getElementById("saveRecord").textContent="Update Entry";
+            document.getElementById("cancelEdit").classList.remove("d-none");
+            status.className=""; status.textContent="Edit the fields above and save your changes.";
+            document.getElementById("DelievaryDate").focus(); window.scrollTo({top:0,behavior:"smooth"});
+        });
+        $("#aasariTable tbody").on("click",".delete-record",async function(){
+            const recordId=Number(this.dataset.id); if(!recordId||!window.confirm("Delete this daily record? Later balances will be recalculated."))return;
+            try {
+                await readResponse(await fetch(`${apiUrl}${recordId}/`,{method:"DELETE",headers:{"X-CSRFToken":form.querySelector("[name=csrfmiddlewaretoken]").value,"Accept":"application/json"}}));
+                status.className="text-success"; status.textContent="Record deleted and later balances recalculated."; await loadRecords();
+            } catch(error) { status.className="text-danger"; status.textContent=error.message; }
+        });
+        loadRecords();
+    </script>
+</body>
+</html>
