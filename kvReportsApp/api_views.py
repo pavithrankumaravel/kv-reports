@@ -508,15 +508,14 @@ class NonTaggedAPI(APIView):
 
     @staticmethod
     def _calculated_values(values):
-        gross_weight = values.get("GrsWt")
-        lot_weight = values.get("LotWeight")
-        weight_difference = (
-            (lot_weight - gross_weight).quantize(Decimal("0.001"))
-            if gross_weight is not None and lot_weight is not None else None
-        )
+        # Missing weight inputs count as zero so the difference remains available.
+        gross_weight = values.get("GrsWt") or Decimal("0.000")
+        lot_weight = values.get("LotWeight") or Decimal("0.000")
+        weight_difference = (lot_weight - gross_weight).quantize(Decimal("0.001"))
         delivery_date = values.get("DelievaryDate")
         lot_date = values.get("LotDate")
-        days_difference = (lot_date - delivery_date).days if lot_date and delivery_date else None
+        # A missing lot date is treated as the delivery date, producing zero days.
+        days_difference = (lot_date - delivery_date).days if lot_date and delivery_date else 0
         return weight_difference, days_difference
 
     def get(self, request):
@@ -549,7 +548,13 @@ class NonTaggedAPI(APIView):
         try:
             with connections["custom_report"].cursor() as cursor:
                 cursor.execute(f"""
-                    SELECT NonTaggedID, {", ".join(self.fields)}
+                    SELECT NonTaggedID,
+                           {", ".join(self.input_fields)},
+                           COALESCE(WeightDifference,
+                               COALESCE(LotWeight, CONVERT(DECIMAL(18, 3), 0))
+                               - COALESCE(GrsWt, CONVERT(DECIMAL(18, 3), 0))) AS WeightDifference,
+                           COALESCE(DaysDifference,
+                               COALESCE(DATEDIFF(DAY, DelievaryDate, LotDate), 0)) AS DaysDifference
                     FROM {self.table_name}
                     {where_clause}
                     ORDER BY NonTaggedID DESC
@@ -636,6 +641,11 @@ class NonTaggedConsolidatedReportAPI(APIView):
     permission_classes = [AllowAny]
     table_name = "CustomReport.dbo.NonTagged"
     minimum_weight = Decimal("0.800")
+    weight_difference_expression = (
+        "COALESCE(WeightDifference, "
+        "COALESCE(LotWeight, CONVERT(DECIMAL(18, 3), 0)) "
+        "- COALESCE(GrsWt, CONVERT(DECIMAL(18, 3), 0)))"
+    )
 
     def get(self, request):
         auth = request.session.get("supplierNonTaggedAuth", {})
@@ -648,7 +658,8 @@ class NonTaggedConsolidatedReportAPI(APIView):
         if not filters.is_valid():
             return Response(filters.errors, status=400)
 
-        conditions = ["WeightDifference IS NOT NULL", "ABS(WeightDifference) >= %s"]
+        difference = self.weight_difference_expression
+        conditions = [f"ABS({difference}) >= %s"]
         params = [self.minimum_weight]
         values = filters.validated_data
         if values.get("fromDate"):
@@ -671,7 +682,7 @@ class NonTaggedConsolidatedReportAPI(APIView):
             with connections["custom_report"].cursor() as cursor:
                 cursor.execute(f"""
                     SELECT Product, SupplierOrAasari, SubProduct,
-                           SUM(ABS(WeightDifference)) AS NonTaggedWeight
+                           SUM(ABS({difference})) AS NonTaggedWeight
                     FROM {self.table_name}
                     WHERE {" AND ".join(conditions)}
                     GROUP BY Product, SupplierOrAasari, SubProduct

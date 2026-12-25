@@ -102,8 +102,64 @@
                 else if (row.cells[1]?.textContent === "" && row.cells[2]?.textContent === "" && firstCell) row.classList.add("category-row");
             },
             buttons: [
-                {extend: "excelHtml5", text: "Excel", title: "Supplier Wise Non-Tagged Consolidated Report"},
-                {extend: "print", text: "Print", title: "Supplier Wise Non-Tagged Consolidated Report"}
+                {
+                    extend: "excelHtml5",
+                    text: "Excel",
+                    title: "Supplier Wise Non-Tagged Consolidated Report",
+                    customize: function(xlsx) {
+                        const styles = xlsx.xl["styles.xml"];
+                        const fonts = $(styles).find("fonts");
+                        const fontId = Number(fonts.attr("count")) || fonts.find("font").length;
+                        const boldFont = fonts.find("font").first().clone();
+                        boldFont.children("b").remove();
+                        boldFont.prepend("<b/>");
+                        fonts.append(boldFont);
+                        fonts.attr("count", fontId + 1);
+
+                        const cellXfs = $(styles).find("cellXfs");
+                        const boldStyleId = cellXfs.find("xf").length;
+                        const boldXf = cellXfs.find("xf").first().clone();
+                        boldXf.attr({fontId: fontId, applyFont: "1"});
+                        cellXfs.append(boldXf);
+                        cellXfs.attr("count", boldStyleId + 1);
+
+                        const sharedStrings = [];
+                        if (xlsx.xl["sharedStrings.xml"]) {
+                            $(xlsx.xl["sharedStrings.xml"]).find("si").each(function() {
+                                sharedStrings.push($(this).text());
+                            });
+                        }
+                        const sheet = xlsx.xl.worksheets["sheet1.xml"];
+                        $(sheet).find("sheetData row").each(function() {
+                            const cells = $(this).children("c");
+                            const firstCell = cells.first();
+                            let firstValue = firstCell.find("is t").text();
+                            if (!firstValue) {
+                                const rawValue = firstCell.children("v").text();
+                                firstValue = firstCell.attr("t") === "s"
+                                    ? (sharedStrings[Number(rawValue)] || "") : rawValue;
+                            }
+                            if (firstValue === "Grand Total" || firstValue.startsWith("Total — ")) {
+                                cells.attr("s", boldStyleId);
+                            }
+                        });
+                    }
+                },
+                {
+                    extend: "print",
+                    text: "Print",
+                    title: "Supplier Wise Non-Tagged Consolidated Report",
+                    customize: function(win) {
+                        const style = win.document.createElement("style");
+                        style.textContent = ".subtotal-row td,.grand-total-row td{font-weight:700!important}";
+                        win.document.head.appendChild(style);
+                        $(win.document.body).find("table tbody tr").each(function() {
+                            const firstValue = $(this).children("td").first().text().trim();
+                            if (firstValue === "Grand Total") $(this).addClass("grand-total-row");
+                            else if (firstValue.startsWith("Total — ")) $(this).addClass("subtotal-row");
+                        });
+                    }
+                }
             ]
         });
 

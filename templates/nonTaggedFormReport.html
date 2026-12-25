@@ -170,18 +170,20 @@
         function updateCalculatedDifferences() {
             const gross = document.getElementById("GrsWt").value;
             const lotWeight = document.getElementById("LotWeight").value;
-            document.getElementById("WeightDifference").value = gross !== "" && lotWeight !== ""
-                ? (Number(lotWeight) - Number(gross)).toFixed(3) : "";
+            document.getElementById("WeightDifference").value =
+                ((lotWeight === "" ? 0 : Number(lotWeight)) - (gross === "" ? 0 : Number(gross))).toFixed(3);
             const delivery = document.getElementById("DelievaryDate").value;
             const lotDate = document.getElementById("LotDate").value;
             document.getElementById("DaysDifference").value = delivery && lotDate
-                ? String((Date.parse(`${lotDate}T00:00:00Z`) - Date.parse(`${delivery}T00:00:00Z`)) / 86400000) : "";
+                ? String((Date.parse(`${lotDate}T00:00:00Z`) - Date.parse(`${delivery}T00:00:00Z`)) / 86400000) : "0";
         }
 
         ["GrsWt", "LotWeight", "DelievaryDate", "LotDate"].forEach(id => {
             document.getElementById(id).addEventListener("input", updateCalculatedDifferences);
             document.getElementById(id).addEventListener("change", updateCalculatedDifferences);
         });
+        form.addEventListener("reset", () => setTimeout(updateCalculatedDifferences, 0));
+        updateCalculatedDifferences();
 
         function updateFilterOptions(selectId, values) {
             const select = document.getElementById(selectId);
