@@ -632,6 +632,87 @@ class NonTaggedAPI(APIView):
 
 
 @method_decorator(csrf_protect, name="dispatch")
+class NonTaggedConsolidatedReportAPI(APIView):
+    permission_classes = [AllowAny]
+    table_name = "CustomReport.dbo.NonTagged"
+    minimum_weight = Decimal("0.800")
+
+    def get(self, request):
+        auth = request.session.get("supplierNonTaggedAuth", {})
+        if not auth.get("username"):
+            return Response({"detail": "Authentication required."}, status=401)
+        if auth.get("loginAdmin") != "NonTagSupplier":
+            return Response({"detail": "This account is not authorized for the Supplier Wise Non-Tagged Report."}, status=403)
+
+        filters = NonTaggedReportFilterSerializer(data=request.query_params)
+        if not filters.is_valid():
+            return Response(filters.errors, status=400)
+
+        conditions = ["WeightDifference IS NOT NULL", "ABS(WeightDifference) >= %s"]
+        params = [self.minimum_weight]
+        values = filters.validated_data
+        if values.get("fromDate"):
+            conditions.append("DelievaryDate >= %s")
+            params.append(values["fromDate"])
+        if values.get("toDate"):
+            conditions.append("DelievaryDate <= %s")
+            params.append(values["toDate"])
+        for query_name, column_name in (
+            ("supplier", "SupplierOrAasari"),
+            ("product", "Product"),
+            ("subProduct", "SubProduct"),
+        ):
+            value = values.get(query_name)
+            if value:
+                conditions.append(f"{column_name} = %s")
+                params.append(value)
+
+        try:
+            with connections["custom_report"].cursor() as cursor:
+                cursor.execute(f"""
+                    SELECT Product, SupplierOrAasari, SubProduct,
+                           SUM(ABS(WeightDifference)) AS NonTaggedWeight
+                    FROM {self.table_name}
+                    WHERE {" AND ".join(conditions)}
+                    GROUP BY Product, SupplierOrAasari, SubProduct
+                    ORDER BY Product, SupplierOrAasari, SubProduct
+                """, params)
+                rows = cursor.fetchall()
+        except DatabaseError:
+            return Response({"detail": "Could not build the consolidated report. Check the server log."}, status=503)
+
+        groups = {}
+        grand_total = Decimal("0.000")
+        for product, supplier, sub_product, weight in rows:
+            product_name = (product or "").strip() or "Unspecified Product"
+            item = {
+                "supplier": (supplier or "").strip(),
+                "subProduct": (sub_product or "").strip(),
+                "weight": weight,
+            }
+            group = groups.setdefault(product_name, {"product": product_name, "items": [], "total": Decimal("0.000")})
+            group["items"].append(item)
+            group["total"] += weight
+            grand_total += weight
+
+        def format_weight(value):
+            return format(value.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP), ".3f")
+
+        response_groups = [{
+            "product": group["product"],
+            "items": [{**item, "weight": format_weight(item["weight"])} for item in group["items"]],
+            "totalWeight": format_weight(group["total"]),
+        } for group in groups.values()]
+        return Response({
+            "fromDate": values.get("fromDate"),
+            "toDate": values.get("toDate"),
+            "minimumWeight": format_weight(self.minimum_weight),
+            "groups": response_groups,
+            "grandTotal": format_weight(grand_total),
+        })
+
+
+@method_decorator(csrf_protect, name="dispatch")
 class AasariNonTaggedAPI(APIView):
     permission_classes = [AllowAny]
     table_name = "CustomReport.dbo.AasariWiseNonTagged"

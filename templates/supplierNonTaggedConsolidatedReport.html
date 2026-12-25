@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% load static %}
+    <link href="{% static 'img/k.svg' %}" rel="icon">
+    <title>Kumaravilas | Supplier Wise Non-Tagged Consolidated Report</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.8/css/jquery.dataTables.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/buttons/2.4.2/css/buttons.dataTables.min.css" rel="stylesheet">
+    <style>
+        :root { --nt-ink:#1d2a3b; --nt-muted:#738092; --nt-line:#e1e6ed; --nt-gold:#b58127; --nt-canvas:#f5f3ef; }
+        body { margin:0; background:var(--nt-canvas); color:var(--nt-ink); font-family:Inter,"Segoe UI",Arial,sans-serif; }
+        .nt-shell { width:min(1380px,calc(100% - 36px)); margin:0 auto; }
+        .nt-header { padding:28px 0 20px; display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
+        .nt-kicker { margin:0 0 8px; color:var(--nt-gold); font-size:11px; font-weight:800; letter-spacing:.17em; text-transform:uppercase; }
+        h1 { margin:0; font-size:clamp(28px,4vw,40px); font-weight:750; letter-spacing:-.04em; }
+        .nt-header p:last-child { margin:8px 0 0; color:var(--nt-muted); }
+        .nt-card { margin-bottom:24px; overflow:hidden; border:1px solid var(--nt-line); border-radius:15px; background:#fff; box-shadow:0 12px 35px #352b190d; }
+        .nt-card-heading { padding:17px 21px; border-bottom:1px solid var(--nt-line); background:linear-gradient(110deg,#fffdf8,#fbf8f0); }
+        .nt-card-heading h2 { margin:0; font-size:17px; font-weight:750; }
+        .nt-card-heading p { margin:5px 0 0; color:var(--nt-muted); font-size:13px; }
+        .nt-card-body { padding:21px; }
+        .nt-filters { display:grid; grid-template-columns:repeat(2,minmax(180px,240px)) auto 1fr; gap:12px; align-items:end; }
+        .nt-field label { display:block; margin-bottom:6px; color:#465266; font-size:12px; font-weight:700; }
+        .nt-field .form-control { min-height:42px; border-color:#dce2e8; }
+        .nt-actions { display:flex; align-items:center; gap:8px; }
+        .nt-actions .btn { min-height:42px; padding:8px 16px; font-size:13px; font-weight:700; }
+        .btn-nt-primary { border-color:var(--nt-gold); background:var(--nt-gold); color:#fff; }
+        .btn-nt-primary:hover { border-color:#8b611a; background:#8b611a; color:#fff; }
+        #reportStatus { justify-self:end; color:var(--nt-muted); font-size:13px; }
+        #consolidatedTable { width:100% !important; }
+        #consolidatedTable thead th { background:#f4f6f9; color:#344155; }
+        #consolidatedTable td:last-child, #consolidatedTable th:last-child { text-align:right; }
+        #consolidatedTable tr.category-row td { background:#f8f3e8; color:#855c17; font-weight:800; }
+        #consolidatedTable tr.subtotal-row td { background:#fafafa; font-weight:750; }
+        #consolidatedTable tr.grand-total-row td { background:#1d2a3b; color:#fff; font-weight:800; }
+        .dataTables_wrapper .dataTables_length, .dataTables_wrapper .dataTables_filter,
+        .dataTables_wrapper .dataTables_info, .dataTables_wrapper .dataTables_paginate { color:var(--nt-muted); font-size:12px; }
+        .dataTables_wrapper .dataTables_filter input, .dataTables_wrapper .dataTables_length select { min-height:34px; padding:5px 8px; border:1px solid #dce2e8; border-radius:7px; }
+        .dataTables_wrapper .dt-buttons { display:inline-flex; gap:7px; margin-left:12px; }
+        .dataTables_wrapper .dt-button { padding:7px 12px !important; border:1px solid #eadfc9 !important; border-radius:7px !important; background:#fff !important; color:#855c17 !important; font-size:12px !important; font-weight:700 !important; }
+        .nt-footer { padding:0 0 20px; color:#8d929a; text-align:center; font-size:11px; }
+        @media(max-width:760px) { .nt-filters { grid-template-columns:repeat(2,minmax(0,1fr)); } #reportStatus { justify-self:start; } }
+        @media(max-width:575px) { .nt-shell { width:calc(100% - 22px); } .nt-header { padding-top:20px; flex-direction:column; } .nt-card-body,.nt-card-heading { padding:15px; } .nt-filters { grid-template-columns:1fr; } .nt-actions { flex-wrap:wrap; } }
+    </style>
+</head>
+<body>
+    <header class="nt-shell nt-header">
+        <div>
+            <p class="nt-kicker">KV Reports · Supplier records</p>
+            <h1>Supplier Wise Non-Tagged Consolidated Report</h1>
+            <p>Supplier and sub-product totals grouped by product category.</p>
+        </div>
+        <a class="btn btn-outline-danger" href="/logout/?scope=supplier-non-tagged">Log Out</a>
+    </header>
+
+    <main class="nt-shell pb-4">
+        <section class="nt-card">
+            <div class="nt-card-heading">
+                <h2>Consolidated records</h2>
+                <p>Totals use the absolute Weight Difference (g). Individual values below 0.800 g are excluded.</p>
+            </div>
+            <div class="nt-card-body">
+                <div class="nt-filters mb-4" aria-label="Report date filters">
+                    <div class="nt-field"><label for="fromDate">From Date</label><input class="form-control" type="date" id="fromDate"></div>
+                    <div class="nt-field"><label for="toDate">To Date</label><input class="form-control" type="date" id="toDate"></div>
+                    <div class="nt-actions"><button class="btn btn-nt-primary" type="button" id="applyFilters">Search</button><button class="btn btn-outline-secondary" type="button" id="clearFilters">Clear</button></div>
+                    <span id="reportStatus" role="status" aria-live="polite"></span>
+                </div>
+                <div class="table-responsive">
+                    <table id="consolidatedTable" class="display table table-bordered align-middle">
+                        <thead><tr><th>Supplier Name</th><th>Product</th><th>Non-Tagged WT (g)</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+    <footer class="nt-shell nt-footer">Designed &amp; Developed by Pavithran</footer>
+
+    {{ apiUrl|json_script:"consolidated-api-url" }}
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/dataTables.buttons.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.html5.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.print.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script>
+        const apiUrl = JSON.parse(document.getElementById("consolidated-api-url").textContent);
+        const status = document.getElementById("reportStatus");
+        const table = $("#consolidatedTable").DataTable({
+            ordering: false,
+            pageLength: 25,
+            lengthMenu: [10, 25, 50, 100],
+            dom: '<"top"lBf>rt<"bottom"ip><"clear">',
+            createdRow: function(row) {
+                const firstCell = row.cells[0]?.textContent || "";
+                if (firstCell.startsWith("Total — ")) row.classList.add("subtotal-row");
+                else if (firstCell === "Grand Total") row.classList.add("grand-total-row");
+                else if (row.cells[1]?.textContent === "" && row.cells[2]?.textContent === "" && firstCell) row.classList.add("category-row");
+            },
+            buttons: [
+                {extend: "excelHtml5", text: "Excel", title: "Supplier Wise Non-Tagged Consolidated Report"},
+                {extend: "print", text: "Print", title: "Supplier Wise Non-Tagged Consolidated Report"}
+            ]
+        });
+
+        function safe(value) {
+            return String(value ?? "").replace(/[&<>"']/g, character => ({
+                "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+            })[character]);
+        }
+
+        async function loadReport() {
+            status.textContent = "Loading report…";
+            const query = new URLSearchParams();
+            const fromDate = document.getElementById("fromDate").value;
+            const toDate = document.getElementById("toDate").value;
+            if (fromDate) query.set("fromDate", fromDate);
+            if (toDate) query.set("toDate", toDate);
+            try {
+                const response = await fetch(`${apiUrl}?${query.toString()}`, {headers: {"Accept": "application/json"}});
+                const payload = await response.json();
+                if (!response.ok) throw new Error(payload.detail || "Could not load the report.");
+                table.clear();
+                (payload.groups || []).forEach(group => {
+                    table.row.add([`<strong>${safe(group.product)}</strong>`, "", ""]);
+                    (group.items || []).forEach(item => {
+                        table.row.add([safe(item.supplier), safe(item.subProduct), safe(item.weight)]);
+                    });
+                    table.row.add([`<strong>Total — ${safe(group.product)}</strong>`, "", `<strong>${safe(group.totalWeight)}</strong>`]);
+                });
+                table.row.add(["<strong>Grand Total</strong>", "", `<strong>${safe(payload.grandTotal || "0.000")}</strong>`]);
+                table.draw();
+                status.textContent = `${(payload.groups || []).reduce((count, group) => count + group.items.length, 0)} qualifying supplier/product row(s).`;
+            } catch (error) {
+                table.clear().draw();
+                status.textContent = error.message;
+            }
+        }
+
+        document.getElementById("applyFilters").addEventListener("click", loadReport);
+        document.getElementById("clearFilters").addEventListener("click", () => {
+            document.getElementById("fromDate").value = "";
+            document.getElementById("toDate").value = "";
+            loadReport();
+        });
+        loadReport();
+    </script>
+</body>
+</html>

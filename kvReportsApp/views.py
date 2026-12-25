@@ -986,6 +986,10 @@ def login_view(request):
             "name": "Supplier Wise Non-Tagged Report",
             "description": "Sign in to manage supplier non-tagged records and reports.",
         },
+        reverse("supplierNonTaggedConsolidatedReport"): {
+            "name": "Supplier Wise Non-Tagged Consolidated Report",
+            "description": "Sign in to review consolidated supplier non-tagged weights.",
+        },
         reverse("aasariNonTaggedFormReport"): {
             "name": "Aasari Wise Non-Tagged Form & Report",
             "description": "Sign in to manage Aasari receipt, tagging, and balance records.",
@@ -996,7 +1000,10 @@ def login_view(request):
         "description": "Sign in to manage ornament details and review purity reports.",
     })
     login_context = {"next": next_url, **login_page}
-    is_non_tag_supplier_login = destination_path == reverse("nonTaggedFormReport")
+    is_non_tag_supplier_login = destination_path in {
+        reverse("nonTaggedFormReport"),
+        reverse("supplierNonTaggedConsolidatedReport"),
+    }
     is_aasari_non_tagged_login = destination_path == reverse("aasariNonTaggedFormReport")
 
     if request.method == "POST":
@@ -1027,7 +1034,7 @@ def login_view(request):
             # Store session
             request.session['username'] = username
             request.session['loginAdmin'] = user[1]
-            if destination_path == reverse("nonTaggedFormReport"):
+            if is_non_tag_supplier_login:
                 request.session["supplierNonTaggedAuth"] = {
                     "username": username,
                     "loginAdmin": (user[1] or "").strip(),
@@ -1413,6 +1420,15 @@ def nonTaggedFormReport(request):
     return render(request, "nonTaggedFormReport.html", {
         "apiUrl": reverse("nonTaggedApi"),
         "currentDeliveryDate": datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat(),
+    })
+
+
+def supplierNonTaggedConsolidatedReport(request):
+    auth = request.session.get("supplierNonTaggedAuth", {})
+    if not auth.get("username") or auth.get("loginAdmin") != "NonTagSupplier":
+        return redirect_to_login(request.get_full_path(), login_url=reverse("login"))
+    return render(request, "supplierNonTaggedConsolidatedReport.html", {
+        "apiUrl": reverse("nonTaggedConsolidatedApi"),
     })
 
 
