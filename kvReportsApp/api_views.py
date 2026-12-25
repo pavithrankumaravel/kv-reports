@@ -16,6 +16,7 @@ from . import views as shared_views
 from .serializers import (
     AdminTimeSheetDeleteSerializer,
     AdminTimeSheetUpdateSerializer,
+    AasariNonTaggedFilterSerializer,
     AasariNonTaggedInputSerializer,
     AasariNonTaggedRecordSerializer,
     EmployeeTimeSheetInputSerializer,
@@ -740,6 +741,17 @@ class AasariNonTaggedAPI(APIView):
         auth_error = self._require_session(request)
         if auth_error:
             return auth_error
+        filters = AasariNonTaggedFilterSerializer(data=request.query_params)
+        if not filters.is_valid():
+            return Response(filters.errors, status=400)
+        conditions = []
+        params = []
+        for query_name, column_name in (("product", "Product"), ("subProduct", "SubProduct")):
+            value = filters.validated_data.get(query_name)
+            if value:
+                conditions.append(f"{column_name} = %s")
+                params.append(value)
+        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         try:
             with connections["custom_report"].cursor() as cursor:
                 cursor.execute(f"""
@@ -750,8 +762,9 @@ class AasariNonTaggedAPI(APIView):
                            AasariTaggingPcs, AasariTaggingWeight, ClosingPcs, ClosingWeight,
                            CompanyName, Remarks
                     FROM {self.table_name}
+                    {where_clause}
                     ORDER BY DelievaryDate DESC
-                """)
+                """, params)
                 rows = cursor.fetchall()
         except DatabaseError:
             return Response({"detail": "Could not read Aasari Wise Non-Tagged records. Check the table and server log."}, status=503)

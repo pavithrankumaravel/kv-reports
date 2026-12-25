@@ -269,6 +269,17 @@ class AasariNonTaggedInputSerializer(serializers.Serializer):
     Remarks = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
 
 
+class AasariNonTaggedFilterSerializer(serializers.Serializer):
+    product = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    subProduct = serializers.CharField(required=False, allow_blank=True, max_length=150)
+
+    def validate(self, attrs):
+        for field_name in ("product", "subProduct"):
+            if field_name in attrs:
+                attrs[field_name] = attrs[field_name].strip()
+        return attrs
+
+
 class AasariNonTaggedRecordSerializer(AasariNonTaggedInputSerializer):
     AasariNonTaggedID = serializers.IntegerField(min_value=1)
     OpeningPcs = serializers.IntegerField()

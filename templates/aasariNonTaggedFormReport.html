@@ -32,6 +32,9 @@
         .btn-main:hover { border-color:#8b611a; background:#8b611a; color:#fff; }
         #formStatus { color:var(--muted); font-size:13px; }
         .table-wrap { overflow-x:auto; }
+        .filter-grid { display:grid; grid-template-columns:repeat(2,minmax(180px,280px)) auto; align-items:end; gap:12px; margin-bottom:18px; }
+        .filter-grid label { display:block; margin-bottom:6px; color:#465266; font-size:12px; font-weight:700; }
+        .filter-grid .form-select { min-height:42px; }
         #aasariTable { width:100% !important; }
         #aasariTable th { white-space:nowrap; }
         #aasariTable td { vertical-align:middle; }
@@ -42,6 +45,7 @@
             .page-header { flex-direction:column; padding-top:20px; }
             .card-body,.card-heading { padding:15px; }
             .form-grid { grid-template-columns:1fr; gap:12px; }
+            .filter-grid { grid-template-columns:1fr; }
             .actions { align-items:stretch; flex-direction:column; }
             .actions .btn { width:100%; }
         }
@@ -94,6 +98,11 @@
         <section class="card-panel">
             <div class="card-heading"><h2>Aasari Wise Non-Tagged Records</h2><p>Opening and closing balances follow the latest earlier report date.</p></div>
             <div class="card-body table-wrap">
+                <div class="filter-grid" aria-label="Aasari report filters">
+                    <div><label for="filterProduct">Product</label><select class="form-select" id="filterProduct"><option value="">All</option></select></div>
+                    <div><label for="filterSubProduct">SubProduct</label><select class="form-select" id="filterSubProduct"><option value="">All</option></select></div>
+                    <div class="d-flex gap-2"><button class="btn btn-main" type="button" id="applyFilters">Search</button><button class="btn btn-outline-secondary" type="button" id="clearFilters">Clear</button></div>
+                </div>
                 <table id="aasariTable" class="display table table-striped table-bordered">
                     <thead><tr>
                         <th>Delivery Date</th><th>Product</th><th>SubProduct</th><th>Opening Pcs</th><th>Opening Weight (g)</th>
@@ -124,6 +133,7 @@
         const tableFields = ["DelievaryDate", "Product", "SubProduct", "OpeningPcs", "OpeningWeight", "SupplierReciptPcs", "SupplierReciptWeight", "AasariReciptPcs", "AasariReciptWeight", "LotDate", "SupplierTaggingPcs", "SupplierTaggingWeight", "AasariTaggingPcs", "AasariTaggingWeight", "ClosingPcs", "ClosingWeight", "CompanyName", "Remarks"];
         const decimalFields = new Set(["OpeningWeight", "SupplierReciptWeight", "AasariReciptWeight", "SupplierTaggingWeight", "AasariTaggingWeight", "ClosingWeight"]);
         const recordsById = new Map();
+        let filterOptionsLoaded = false;
         const table = $("#aasariTable").DataTable({
             scrollX:true, pageLength:10, lengthMenu:[10,25,50,100], order:[[0,"desc"]],
             columnDefs:[{targets:-1,orderable:false,searchable:false}], dom:'<"top"lBf>rt<"bottom"ip><"clear">',
@@ -146,7 +156,23 @@
         async function loadRecords() {
             status.textContent = "Loading records...";
             try {
-                const payload = await readResponse(await fetch(apiUrl,{headers:{"Accept":"application/json"}}));
+                const query = new URLSearchParams();
+                const product = document.getElementById("filterProduct").value;
+                const subProduct = document.getElementById("filterSubProduct").value;
+                if (product) query.set("product",product);
+                if (subProduct) query.set("subProduct",subProduct);
+                const queryString = query.toString();
+                const requestUrl = queryString ? `${apiUrl}?${queryString}` : apiUrl;
+                const payload = await readResponse(await fetch(requestUrl,{headers:{"Accept":"application/json"}}));
+                if (!filterOptionsLoaded) {
+                    [["filterProduct","Product"],["filterSubProduct","SubProduct"]].forEach(([selectId,field]) => {
+                        const select = document.getElementById(selectId);
+                        const values = [...new Set(payload.results.map(record => String(record[field] ?? "").trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+                        select.replaceChildren(new Option("All",""));
+                        values.forEach(value => select.add(new Option(value,value)));
+                    });
+                    filterOptionsLoaded = true;
+                }
                 recordsById.clear();
                 table.clear();
                 payload.results.forEach(record => {
@@ -163,6 +189,12 @@
                 status.textContent = `${payload.results.length} record(s) loaded.`;
             } catch (error) { status.className="text-danger"; status.textContent=error.message; }
         }
+        document.getElementById("applyFilters").addEventListener("click",() => loadRecords());
+        document.getElementById("clearFilters").addEventListener("click",() => {
+            document.getElementById("filterProduct").value="";
+            document.getElementById("filterSubProduct").value="";
+            loadRecords();
+        });
         form.addEventListener("reset",() => setTimeout(() => {
             document.getElementById("recordId").value="";
             document.getElementById("formHeading").textContent="New Aasari Non-Tagged Entry";
