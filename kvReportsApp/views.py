@@ -1017,7 +1017,7 @@ def login_view(request):
                 **login_context,
                 "error": "This account is not authorized for the Supplier Wise Non-Tagged Report.",
             })
-        if user and is_aasari_non_tagged_login and (user[1] or "").strip() != "NonTagSupplier":
+        if user and is_aasari_non_tagged_login and (user[1] or "").strip() != "NonTagAasari":
             return render(request, "login.html", {
                 **login_context,
                 "error": "This account is not authorized for the Aasari Wise Non-Tagged Report.",
@@ -1027,6 +1027,16 @@ def login_view(request):
             # Store session
             request.session['username'] = username
             request.session['loginAdmin'] = user[1]
+            if destination_path == reverse("nonTaggedFormReport"):
+                request.session["supplierNonTaggedAuth"] = {
+                    "username": username,
+                    "loginAdmin": (user[1] or "").strip(),
+                }
+            elif destination_path == reverse("aasariNonTaggedFormReport"):
+                request.session["aasariNonTaggedAuth"] = {
+                    "username": username,
+                    "loginAdmin": (user[1] or "").strip(),
+                }
             if next_url and url_has_allowed_host_and_scheme(
                 url=next_url,
                 allowed_hosts={request.get_host()},
@@ -1040,6 +1050,13 @@ def login_view(request):
     return render(request, "login.html", login_context)
 
 def logout_view(request):
+    scope = request.GET.get("scope")
+    if scope == "supplier-non-tagged":
+        request.session.pop("supplierNonTaggedAuth", None)
+        return redirect(f"{reverse('login')}?next={reverse('nonTaggedFormReport')}")
+    if scope == "aasari-non-tagged":
+        request.session.pop("aasariNonTaggedAuth", None)
+        return redirect(f"{reverse('login')}?next={reverse('aasariNonTaggedFormReport')}")
     request.session.flush()
     return redirect('/login/')
 
@@ -1387,9 +1404,10 @@ def submitOrnamentPurityForm(request):
 
 
 def nonTaggedFormReport(request):
+    auth = request.session.get("supplierNonTaggedAuth", {})
     if (
-        not request.session.get("username")
-        or request.session.get("loginAdmin") != "NonTagSupplier"
+        not auth.get("username")
+        or auth.get("loginAdmin") != "NonTagSupplier"
     ):
         return redirect_to_login(request.get_full_path(), login_url=reverse("login"))
     return render(request, "nonTaggedFormReport.html", {
@@ -1399,9 +1417,10 @@ def nonTaggedFormReport(request):
 
 
 def aasariNonTaggedFormReport(request):
+    auth = request.session.get("aasariNonTaggedAuth", {})
     if (
-        not request.session.get("username")
-        or request.session.get("loginAdmin") != "NonTagSupplier"
+        not auth.get("username")
+        or auth.get("loginAdmin") != "NonTagAasari"
     ):
         return redirect_to_login(request.get_full_path(), login_url=reverse("login"))
     return render(request, "aasariNonTaggedFormReport.html", {

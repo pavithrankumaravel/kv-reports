@@ -54,7 +54,7 @@
             <h1>Aasari Wise Non-Tagged Form &amp; Report</h1>
             <p class="subheading">Track daily receipts, tagging, and running balances.</p>
         </div>
-        <a class="btn btn-outline-danger" href="/logout/">Log Out</a>
+        <a class="btn btn-outline-danger" href="/logout/?scope=aasari-non-tagged">Log Out</a>
     </header>
     <main class="shell pb-4">
         <section class="card-panel">
@@ -68,14 +68,19 @@
                     <input type="hidden" id="recordId">
                     <div class="form-grid">
                         <div class="field"><label for="DelievaryDate">Delivery Date</label><input class="form-control" type="date" id="DelievaryDate" value="{{ currentDeliveryDate }}" required></div>
+                        <div class="field"><label for="Product">Product</label><input class="form-control" type="text" maxlength="100" id="Product"></div>
+                        <div class="field"><label for="SubProduct">SubProduct</label><input class="form-control" type="text" maxlength="150" id="SubProduct"></div>
                         <div class="field"><label for="SupplierReciptPcs">Supplier Receipt Pcs</label><input class="form-control" type="number" min="0" step="1" id="SupplierReciptPcs"></div>
                         <div class="field"><label for="SupplierReciptWeight">Supplier Receipt Weight (g)</label><input class="form-control" type="number" min="0" step="0.001" id="SupplierReciptWeight"></div>
                         <div class="field"><label for="AasariReciptPcs">Aasari Receipt Pcs</label><input class="form-control" type="number" min="0" step="1" id="AasariReciptPcs"></div>
                         <div class="field"><label for="AasariReciptWeight">Aasari Receipt Weight (g)</label><input class="form-control" type="number" min="0" step="0.001" id="AasariReciptWeight"></div>
+                        <div class="field"><label for="LotDate">Lot Date</label><input class="form-control" type="date" id="LotDate"></div>
                         <div class="field"><label for="SupplierTaggingPcs">Supplier Tagging Pcs</label><input class="form-control" type="number" min="0" step="1" id="SupplierTaggingPcs"></div>
                         <div class="field"><label for="SupplierTaggingWeight">Supplier Tagging Weight (g)</label><input class="form-control" type="number" min="0" step="0.001" id="SupplierTaggingWeight"></div>
                         <div class="field"><label for="AasariTaggingPcs">Aasari Tagging Pcs</label><input class="form-control" type="number" min="0" step="1" id="AasariTaggingPcs"></div>
                         <div class="field"><label for="AasariTaggingWeight">Aasari Tagging Weight (g)</label><input class="form-control" type="number" min="0" step="0.001" id="AasariTaggingWeight"></div>
+                        <div class="field"><label for="CompanyName">Company Name</label><input class="form-control" type="text" maxlength="100" id="CompanyName"></div>
+                        <div class="field"><label for="Remarks">Remarks</label><input class="form-control" type="text" maxlength="500" id="Remarks"></div>
                     </div>
                     <div class="actions">
                         <button class="btn btn-main" type="submit" id="saveRecord">Save Entry</button>
@@ -91,12 +96,12 @@
             <div class="card-body table-wrap">
                 <table id="aasariTable" class="display table table-striped table-bordered">
                     <thead><tr>
-                        <th>Delivery Date</th><th>Opening Pcs</th><th>Opening Weight (g)</th>
+                        <th>Delivery Date</th><th>Product</th><th>SubProduct</th><th>Opening Pcs</th><th>Opening Weight (g)</th>
                         <th>Supplier Receipt Pcs</th><th>Supplier Receipt Weight (g)</th>
-                        <th>Aasari Receipt Pcs</th><th>Aasari Receipt Weight (g)</th>
+                        <th>Aasari Receipt Pcs</th><th>Aasari Receipt Weight (g)</th><th>Lot Date</th>
                         <th>Supplier Tagging Pcs</th><th>Supplier Tagging Weight (g)</th>
                         <th>Aasari Tagging Pcs</th><th>Aasari Tagging Weight (g)</th>
-                        <th>Closing Pcs</th><th>Closing Weight (g)</th><th>Action</th>
+                        <th>Closing Pcs</th><th>Closing Weight (g)</th><th>Company Name</th><th>Remarks</th><th>Action</th>
                     </tr></thead>
                     <tbody></tbody>
                 </table>
@@ -115,8 +120,8 @@
         const apiUrl = JSON.parse(document.getElementById("aasari-nontagged-api-url").textContent);
         const form = document.getElementById("aasariForm");
         const status = document.getElementById("formStatus");
-        const inputFields = ["DelievaryDate", "SupplierReciptPcs", "SupplierReciptWeight", "AasariReciptPcs", "AasariReciptWeight", "SupplierTaggingPcs", "SupplierTaggingWeight", "AasariTaggingPcs", "AasariTaggingWeight"];
-        const tableFields = ["DelievaryDate", "OpeningPcs", "OpeningWeight", ...inputFields.slice(1), "ClosingPcs", "ClosingWeight"];
+        const inputFields = ["DelievaryDate", "Product", "SubProduct", "SupplierReciptPcs", "SupplierReciptWeight", "AasariReciptPcs", "AasariReciptWeight", "LotDate", "SupplierTaggingPcs", "SupplierTaggingWeight", "AasariTaggingPcs", "AasariTaggingWeight", "CompanyName", "Remarks"];
+        const tableFields = ["DelievaryDate", "Product", "SubProduct", "OpeningPcs", "OpeningWeight", "SupplierReciptPcs", "SupplierReciptWeight", "AasariReciptPcs", "AasariReciptWeight", "LotDate", "SupplierTaggingPcs", "SupplierTaggingWeight", "AasariTaggingPcs", "AasariTaggingWeight", "ClosingPcs", "ClosingWeight", "CompanyName", "Remarks"];
         const decimalFields = new Set(["OpeningWeight", "SupplierReciptWeight", "AasariReciptWeight", "SupplierTaggingWeight", "AasariTaggingWeight", "ClosingWeight"]);
         const recordsById = new Map();
         const table = $("#aasariTable").DataTable({

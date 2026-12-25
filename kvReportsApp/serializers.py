@@ -254,14 +254,19 @@ class NonTaggedReportFilterSerializer(serializers.Serializer):
 
 class AasariNonTaggedInputSerializer(serializers.Serializer):
     DelievaryDate = serializers.DateField(input_formats=["%Y-%m-%d"])
+    Product = serializers.CharField(max_length=100, required=False, allow_null=True, allow_blank=True)
+    SubProduct = serializers.CharField(max_length=150, required=False, allow_null=True, allow_blank=True)
     SupplierReciptPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
     SupplierReciptWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
     AasariReciptPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
     AasariReciptWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
+    LotDate = serializers.DateField(required=False, allow_null=True, input_formats=["%Y-%m-%d"])
     SupplierTaggingPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
     SupplierTaggingWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
     AasariTaggingPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
     AasariTaggingWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
+    CompanyName = serializers.CharField(max_length=100, required=False, allow_null=True, allow_blank=True)
+    Remarks = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
 
 
 class AasariNonTaggedRecordSerializer(AasariNonTaggedInputSerializer):

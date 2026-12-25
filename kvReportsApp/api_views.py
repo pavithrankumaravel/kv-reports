@@ -498,9 +498,10 @@ class NonTaggedAPI(APIView):
     fields = (*input_fields, "WeightDifference", "DaysDifference")
 
     def _require_session(self, request):
-        if not request.session.get("username"):
+        auth = request.session.get("supplierNonTaggedAuth", {})
+        if not auth.get("username"):
             return Response({"detail": "Authentication required."}, status=401)
-        if request.session.get("loginAdmin") != "NonTagSupplier":
+        if auth.get("loginAdmin") != "NonTagSupplier":
             return Response({"detail": "This account is not authorized for the Supplier Wise Non-Tagged Report."}, status=403)
         return None
 
@@ -634,16 +635,21 @@ class AasariNonTaggedAPI(APIView):
     permission_classes = [AllowAny]
     table_name = "CustomReport.dbo.AasariWiseNonTagged"
     input_fields = (
-        "DelievaryDate", "SupplierReciptPcs", "SupplierReciptWeight",
-        "AasariReciptPcs", "AasariReciptWeight", "SupplierTaggingPcs",
-        "SupplierTaggingWeight", "AasariTaggingPcs", "AasariTaggingWeight",
+        "DelievaryDate", "Product", "SubProduct", "SupplierReciptPcs",
+        "SupplierReciptWeight", "AasariReciptPcs", "AasariReciptWeight", "LotDate",
+        "SupplierTaggingPcs", "SupplierTaggingWeight", "AasariTaggingPcs",
+        "AasariTaggingWeight", "CompanyName", "Remarks",
     )
-    movement_fields = input_fields[1:]
+    movement_fields = (
+        "SupplierReciptPcs", "SupplierReciptWeight", "AasariReciptPcs", "AasariReciptWeight",
+        "SupplierTaggingPcs", "SupplierTaggingWeight", "AasariTaggingPcs", "AasariTaggingWeight",
+    )
 
     def _require_session(self, request):
-        if not request.session.get("username"):
+        auth = request.session.get("aasariNonTaggedAuth", {})
+        if not auth.get("username"):
             return Response({"detail": "Authentication required."}, status=401)
-        if request.session.get("loginAdmin") != "NonTagSupplier":
+        if auth.get("loginAdmin") != "NonTagAasari":
             return Response({"detail": "This account is not authorized for Aasari Wise Non-Tagged records."}, status=403)
         return None
 
@@ -697,6 +703,17 @@ class AasariNonTaggedAPI(APIView):
         previous = cursor.fetchone()
         return (previous[0], previous[1]) if previous else (0, Decimal("0.000"))
 
+    @staticmethod
+    def _opening_for_new_entry(cursor, delivery_date):
+        cursor.execute(f"""
+            SELECT TOP 1 ClosingPcs, ClosingWeight
+            FROM {AasariNonTaggedAPI.table_name}
+            WHERE DelievaryDate <= %s
+            ORDER BY DelievaryDate DESC, AasariNonTaggedID DESC
+        """, [delivery_date])
+        previous = cursor.fetchone()
+        return (previous[0], previous[1]) if previous else (0, Decimal("0.000"))
+
     @classmethod
     def _recalculate_from(cls, cursor, delivery_date):
         opening_pcs, opening_weight = cls._opening_before(cursor, delivery_date)
@@ -704,7 +721,7 @@ class AasariNonTaggedAPI(APIView):
             SELECT AasariNonTaggedID, DelievaryDate, {", ".join(cls.movement_fields)}
             FROM {cls.table_name}
             WHERE DelievaryDate >= %s
-            ORDER BY DelievaryDate ASC
+            ORDER BY DelievaryDate ASC, AasariNonTaggedID ASC
         """, [delivery_date])
         records = cursor.fetchall()
         for record in records:
@@ -726,15 +743,24 @@ class AasariNonTaggedAPI(APIView):
         try:
             with connections["custom_report"].cursor() as cursor:
                 cursor.execute(f"""
-                    SELECT AasariNonTaggedID, DelievaryDate, OpeningPcs, OpeningWeight,
-                           {", ".join(self.movement_fields)}, ClosingPcs, ClosingWeight
+                    SELECT AasariNonTaggedID, DelievaryDate, Product, SubProduct,
+                           OpeningPcs, OpeningWeight,
+                           SupplierReciptPcs, SupplierReciptWeight, AasariReciptPcs,
+                           AasariReciptWeight, LotDate, SupplierTaggingPcs, SupplierTaggingWeight,
+                           AasariTaggingPcs, AasariTaggingWeight, ClosingPcs, ClosingWeight,
+                           CompanyName, Remarks
                     FROM {self.table_name}
                     ORDER BY DelievaryDate DESC
                 """)
                 rows = cursor.fetchall()
         except DatabaseError:
             return Response({"detail": "Could not read Aasari Wise Non-Tagged records. Check the table and server log."}, status=503)
-        fields = ("AasariNonTaggedID", "DelievaryDate", "OpeningPcs", "OpeningWeight", *self.movement_fields, "ClosingPcs", "ClosingWeight")
+        fields = (
+            "AasariNonTaggedID", "DelievaryDate", "Product", "SubProduct", "OpeningPcs", "OpeningWeight",
+            "SupplierReciptPcs", "SupplierReciptWeight", "AasariReciptPcs", "AasariReciptWeight", "LotDate",
+            "SupplierTaggingPcs", "SupplierTaggingWeight", "AasariTaggingPcs", "AasariTaggingWeight",
+            "ClosingPcs", "ClosingWeight", "CompanyName", "Remarks",
+        )
         return Response({"results": AasariNonTaggedRecordSerializer([dict(zip(fields, row)) for row in rows], many=True).data})
 
     def post(self, request):
@@ -749,13 +775,11 @@ class AasariNonTaggedAPI(APIView):
             with transaction.atomic(using="custom_report"):
                 with connections["custom_report"].cursor() as cursor:
                     self._acquire_balance_lock(cursor)
-                    cursor.execute(f"SELECT AasariNonTaggedID FROM {self.table_name} WHERE DelievaryDate = %s", [values["DelievaryDate"]])
-                    if cursor.fetchone():
-                        return Response({"detail": "A report row already exists for this delivery date. Edit that row instead."}, status=409)
-                    opening_pcs, opening_weight = self._opening_before(cursor, values["DelievaryDate"])
+                    opening_pcs, opening_weight = self._opening_for_new_entry(cursor, values["DelievaryDate"])
                     closing_pcs, closing_weight = self._closing_values(opening_pcs, opening_weight, movements)
                     fields = (*self.input_fields, "OpeningPcs", "OpeningWeight", "ClosingPcs", "ClosingWeight")
-                    params = [values["DelievaryDate"], *[movements[field] for field in self.movement_fields], opening_pcs, opening_weight, closing_pcs, closing_weight]
+                    params = [movements[field] if field in movements else values.get(field) for field in self.input_fields]
+                    params += [opening_pcs, opening_weight, closing_pcs, closing_weight]
                     cursor.execute(f"""
                         INSERT INTO {self.table_name} ({", ".join(fields)})
                         OUTPUT INSERTED.AasariNonTaggedID
@@ -788,14 +812,8 @@ class AasariNonTaggedAPI(APIView):
                     if not previous:
                         return Response({"detail": "Aasari Non-Tagged record not found."}, status=404)
                     old_date = previous[0]
-                    cursor.execute(f"""
-                        SELECT AasariNonTaggedID FROM {self.table_name}
-                        WHERE DelievaryDate = %s AND AasariNonTaggedID <> %s
-                    """, [values["DelievaryDate"], record_id])
-                    if cursor.fetchone():
-                        return Response({"detail": "A report row already exists for this delivery date."}, status=409)
                     assignments = ", ".join(f"{field} = %s" for field in self.input_fields)
-                    cursor.execute(f"UPDATE {self.table_name} SET {assignments} WHERE AasariNonTaggedID = %s", [values.get(field) if field == "DelievaryDate" else movements[field] for field in self.input_fields] + [record_id])
+                    cursor.execute(f"UPDATE {self.table_name} SET {assignments} WHERE AasariNonTaggedID = %s", [movements[field] if field in movements else values.get(field) for field in self.input_fields] + [record_id])
                     self._recalculate_from(cursor, min(old_date, values["DelievaryDate"]))
         except DatabaseError:
             return Response({"detail": "Could not update the Aasari Wise Non-Tagged record. Check the table and server log."}, status=503)
