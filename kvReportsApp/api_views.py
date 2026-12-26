@@ -786,39 +786,44 @@ class AasariNonTaggedAPI(APIView):
         return closing_pcs, closing_weight.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
     @staticmethod
-    def _opening_before(cursor, delivery_date):
+    def _opening_total(cursor, delivery_date, product, include_delivery_date):
+        date_operator = "<=" if include_delivery_date else "<"
         cursor.execute(f"""
-            SELECT TOP 1 ClosingPcs, ClosingWeight
+            SELECT
+                COALESCE(SUM(COALESCE(SupplierReciptPcs, 0) + COALESCE(AasariReciptPcs, 0)
+                    - COALESCE(SupplierTaggingPcs, 0) - COALESCE(AasariTaggingPcs, 0)), 0),
+                COALESCE(SUM(COALESCE(SupplierReciptWeight, 0) + COALESCE(AasariReciptWeight, 0)
+                    - COALESCE(SupplierTaggingWeight, 0) - COALESCE(AasariTaggingWeight, 0)), 0)
             FROM {AasariNonTaggedAPI.table_name}
-            WHERE DelievaryDate < %s
-            ORDER BY DelievaryDate DESC
-        """, [delivery_date])
+            WHERE DelievaryDate {date_operator} %s
+              AND (Product = %s OR (Product IS NULL AND %s IS NULL))
+        """, [delivery_date, product, product])
         previous = cursor.fetchone()
-        return (previous[0], previous[1]) if previous else (0, Decimal("0.000"))
+        return previous if previous else (0, Decimal("0.000"))
 
     @staticmethod
-    def _opening_for_new_entry(cursor, delivery_date):
-        cursor.execute(f"""
-            SELECT TOP 1 ClosingPcs, ClosingWeight
-            FROM {AasariNonTaggedAPI.table_name}
-            WHERE DelievaryDate <= %s
-            ORDER BY DelievaryDate DESC, AasariNonTaggedID DESC
-        """, [delivery_date])
-        previous = cursor.fetchone()
-        return (previous[0], previous[1]) if previous else (0, Decimal("0.000"))
+    def _opening_before(cursor, delivery_date, product):
+        return AasariNonTaggedAPI._opening_total(cursor, delivery_date, product, False)
+
+    @staticmethod
+    def _opening_for_new_entry(cursor, delivery_date, product):
+        return AasariNonTaggedAPI._opening_total(cursor, delivery_date, product, True)
 
     @classmethod
     def _recalculate_from(cls, cursor, delivery_date):
-        opening_pcs, opening_weight = cls._opening_before(cursor, delivery_date)
+        balances_by_product = {}
         cursor.execute(f"""
-            SELECT AasariNonTaggedID, DelievaryDate, {", ".join(cls.movement_fields)}
+            SELECT AasariNonTaggedID, DelievaryDate, Product, {", ".join(cls.movement_fields)}
             FROM {cls.table_name}
             WHERE DelievaryDate >= %s
             ORDER BY DelievaryDate ASC, AasariNonTaggedID ASC
         """, [delivery_date])
         records = cursor.fetchall()
         for record in records:
-            record_id, current_date, *raw_movements = record
+            record_id, current_date, product, *raw_movements = record
+            if product not in balances_by_product:
+                balances_by_product[product] = cls._opening_before(cursor, delivery_date, product)
+            opening_pcs, opening_weight = balances_by_product[product]
             movements = dict(zip(cls.movement_fields, raw_movements))
             movements = cls._movement_values(movements)
             closing_pcs, closing_weight = cls._closing_values(opening_pcs, opening_weight, movements)
@@ -827,7 +832,7 @@ class AasariNonTaggedAPI(APIView):
                 SET OpeningPcs = %s, OpeningWeight = %s, ClosingPcs = %s, ClosingWeight = %s
                 WHERE AasariNonTaggedID = %s
             """, [opening_pcs, opening_weight, closing_pcs, closing_weight, record_id])
-            opening_pcs, opening_weight = closing_pcs, closing_weight
+            balances_by_product[product] = (closing_pcs, closing_weight)
 
     def get(self, request):
         auth_error = self._require_session(request)
@@ -836,14 +841,6 @@ class AasariNonTaggedAPI(APIView):
         filters = AasariNonTaggedFilterSerializer(data=request.query_params)
         if not filters.is_valid():
             return Response(filters.errors, status=400)
-        conditions = []
-        params = []
-        for query_name, column_name in (("product", "Product"), ("subProduct", "SubProduct")):
-            value = filters.validated_data.get(query_name)
-            if value:
-                conditions.append(f"{column_name} = %s")
-                params.append(value)
-        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         try:
             with connections["custom_report"].cursor() as cursor:
                 cursor.execute(f"""
@@ -854,9 +851,8 @@ class AasariNonTaggedAPI(APIView):
                            AasariTaggingPcs, AasariTaggingWeight, ClosingPcs, ClosingWeight,
                            CompanyName, Remarks
                     FROM {self.table_name}
-                    {where_clause}
-                    ORDER BY DelievaryDate DESC
-                """, params)
+                    ORDER BY DelievaryDate ASC, AasariNonTaggedID ASC
+                """)
                 rows = cursor.fetchall()
         except DatabaseError:
             return Response({"detail": "Could not read Aasari Wise Non-Tagged records. Check the table and server log."}, status=503)
@@ -866,7 +862,72 @@ class AasariNonTaggedAPI(APIView):
             "SupplierTaggingPcs", "SupplierTaggingWeight", "AasariTaggingPcs", "AasariTaggingWeight",
             "ClosingPcs", "ClosingWeight", "CompanyName", "Remarks",
         )
-        return Response({"results": AasariNonTaggedRecordSerializer([dict(zip(fields, row)) for row in rows], many=True).data})
+        records = [dict(zip(fields, row)) for row in rows]
+        records_by_date_product = {}
+        products = set()
+        dates = set()
+        for record in records:
+            product = record["Product"]
+            raw_delivery_date = record["DelievaryDate"]
+            delivery_date_key = (
+                raw_delivery_date.isoformat()[:10]
+                if callable(getattr(raw_delivery_date, "isoformat", None))
+                else str(raw_delivery_date).strip()[:10]
+            )
+            record["_deliveryDateKey"] = delivery_date_key
+            dates.add(delivery_date_key)
+            products.add(product)
+            records_by_date_product.setdefault((delivery_date_key, product), []).append(record)
+
+        requested_product = filters.validated_data.get("product")
+        requested_sub_product = filters.validated_data.get("subProduct")
+
+        def matches_filter(value, requested):
+            return not requested or (value or "").strip().casefold() == requested.casefold()
+
+        balances_by_product = {}
+        result_records = []
+        for current_date in sorted(dates):
+            for product in sorted(products, key=lambda value: (value is None, (value or "").casefold())):
+                opening_pcs, opening_weight = balances_by_product.get(product, (0, Decimal("0.000")))
+                day_records = records_by_date_product.get((current_date, product), [])
+                if day_records:
+                    for record in day_records:
+                        movements = self._movement_values(record)
+                        closing_pcs, closing_weight = self._closing_values(opening_pcs, opening_weight, movements)
+                        calculated_record = {
+                            **record,
+                            "OpeningPcs": opening_pcs,
+                            "OpeningWeight": opening_weight,
+                            "ClosingPcs": closing_pcs,
+                            "ClosingWeight": closing_weight,
+                        }
+                        if (
+                            matches_filter(product, requested_product)
+                            and matches_filter(record.get("SubProduct"), requested_sub_product)
+                        ):
+                            serialized = dict(AasariNonTaggedRecordSerializer(calculated_record).data)
+                            serialized["isCarryForward"] = False
+                            result_records.append(serialized)
+                        opening_pcs, opening_weight = closing_pcs, closing_weight
+                    balances_by_product[product] = (opening_pcs, opening_weight)
+
+        result_records.sort(
+            key=lambda record: (
+                record.get("_deliveryDateKey")
+                or (
+                    record["DelievaryDate"].isoformat()[:10]
+                    if callable(getattr(record["DelievaryDate"], "isoformat", None))
+                    else str(record["DelievaryDate"]).strip()[:10]
+                ),
+                (record.get("Product") or "").casefold(),
+                record.get("AasariNonTaggedID") or 0,
+            ),
+            reverse=True,
+        )
+        for record in result_records:
+            record.pop("_deliveryDateKey", None)
+        return Response({"results": result_records})
 
     def post(self, request):
         auth_error = self._require_session(request)
@@ -880,7 +941,9 @@ class AasariNonTaggedAPI(APIView):
             with transaction.atomic(using="custom_report"):
                 with connections["custom_report"].cursor() as cursor:
                     self._acquire_balance_lock(cursor)
-                    opening_pcs, opening_weight = self._opening_for_new_entry(cursor, values["DelievaryDate"])
+                    opening_pcs, opening_weight = self._opening_for_new_entry(
+                        cursor, values["DelievaryDate"], values.get("Product")
+                    )
                     closing_pcs, closing_weight = self._closing_values(opening_pcs, opening_weight, movements)
                     fields = (*self.input_fields, "OpeningPcs", "OpeningWeight", "ClosingPcs", "ClosingWeight")
                     params = [movements[field] if field in movements else values.get(field) for field in self.input_fields]

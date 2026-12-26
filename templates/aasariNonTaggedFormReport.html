@@ -176,17 +176,21 @@
                 recordsById.clear();
                 table.clear();
                 payload.results.forEach(record => {
-                    recordsById.set(Number(record.AasariNonTaggedID),record);
+                    if (!record.isCarryForward && record.AasariNonTaggedID) {
+                        recordsById.set(Number(record.AasariNonTaggedID),record);
+                    }
                     const row = tableFields.map(field => {
                         let value = record[field];
                         if (decimalFields.has(field) && value !== null && value !== "") value = Number(value).toFixed(3);
                         return escapeHtml(value);
                     });
-                    row.push(`<div class="text-nowrap"><button type="button" class="btn btn-sm btn-outline-primary edit-record" data-id="${Number(record.AasariNonTaggedID)}">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger delete-record" data-id="${Number(record.AasariNonTaggedID)}">Delete</button></div>`);
+                    row.push(record.isCarryForward
+                        ? '<span class="text-muted">Carry-forward</span>'
+                        : `<div class="text-nowrap"><button type="button" class="btn btn-sm btn-outline-primary edit-record" data-id="${Number(record.AasariNonTaggedID)}">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger delete-record" data-id="${Number(record.AasariNonTaggedID)}">Delete</button></div>`);
                     table.row.add(row);
                 });
                 table.draw();
-                status.textContent = `${payload.results.length} record(s) loaded.`;
+                status.textContent = `${payload.results.length} report row(s) loaded, including carry-forward rows where needed.`;
             } catch (error) { status.className="text-danger"; status.textContent=error.message; }
         }
         document.getElementById("applyFilters").addEventListener("click",() => loadRecords());
