@@ -19,6 +19,9 @@ from .serializers import (
     AasariNonTaggedFilterSerializer,
     AasariNonTaggedInputSerializer,
     AasariNonTaggedRecordSerializer,
+    CoinDollarNonTaggedFilterSerializer,
+    CoinDollarNonTaggedInputSerializer,
+    CoinDollarNonTaggedRecordSerializer,
     EmployeeTimeSheetInputSerializer,
     EstimateDateRangeSerializer,
     GoldEstimateReportFilterSerializer,
@@ -1007,6 +1010,308 @@ class AasariNonTaggedAPI(APIView):
                     self._recalculate_from(cursor, existing[0])
         except DatabaseError:
             return Response({"detail": "Could not delete the Aasari Wise Non-Tagged record. Check the table and server log."}, status=503)
+        except RuntimeError:
+            return Response({"detail": "The balance is being updated by another request. Try again."}, status=409)
+        return Response({"status": "success", "id": record_id})
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class CoinDollarNonTaggedAPI(APIView):
+    permission_classes = [AllowAny]
+    table_name = "CustomReport.dbo.CoinDollarNonTagged"
+    input_fields = (
+        "DelievaryDate", "Product", "SubProduct", "SupplierReciptPcs", "SupplierReciptWeight",
+        "SaleReturnReciptPcs", "SaleReturnReciptWeight", "KVCoinReciptPcs", "KVCoinReciptWeight",
+        "SupplierTaggingPcs", "SupplierTaggingWeight", "AasariTaggingPcs", "AasariTaggingWeight",
+        "CompanyName", "Remarks",
+    )
+    movement_fields = (
+        "SupplierReciptPcs", "SupplierReciptWeight", "SaleReturnReciptPcs", "SaleReturnReciptWeight",
+        "KVCoinReciptPcs", "KVCoinReciptWeight", "SupplierTaggingPcs", "SupplierTaggingWeight",
+        "AasariTaggingPcs", "AasariTaggingWeight",
+    )
+
+    def _require_session(self, request):
+        auth = request.session.get("coinDollarNonTaggedAuth", {})
+        if not auth.get("username"):
+            return Response({"detail": "Authentication required."}, status=401)
+        if auth.get("loginAdmin") != "NonTagAasari":
+            return Response({"detail": "This account is not authorized for Coin Dollar Non-Tagged records."}, status=403)
+        return None
+
+    @staticmethod
+    def _acquire_balance_lock(cursor):
+        cursor.execute("""
+            DECLARE @LockResult int;
+            EXEC @LockResult = sys.sp_getapplock
+                @Resource = %s,
+                @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction',
+                @LockTimeout = 10000;
+            SELECT @LockResult;
+        """, ["CoinDollarNonTaggedBalance"])
+        result = cursor.fetchone()[0]
+        if result < 0:
+            raise RuntimeError("Coin Dollar balance update lock could not be acquired.")
+
+    @classmethod
+    def _movement_values(cls, values):
+        return {
+            field: values.get(field) if values.get(field) is not None
+            else (Decimal("0.000") if "Weight" in field else 0)
+            for field in cls.movement_fields
+        }
+
+    @classmethod
+    def _closing_values(cls, opening_pcs, opening_weight, movements):
+        closing_pcs = (
+            opening_pcs
+            + movements["SupplierReciptPcs"]
+            + movements["SaleReturnReciptPcs"]
+            + movements["KVCoinReciptPcs"]
+            - movements["SupplierTaggingPcs"]
+            - movements["AasariTaggingPcs"]
+        )
+        closing_weight = (
+            opening_weight
+            + movements["SupplierReciptWeight"]
+            + movements["SaleReturnReciptWeight"]
+            + movements["KVCoinReciptWeight"]
+            - movements["SupplierTaggingWeight"]
+            - movements["AasariTaggingWeight"]
+        )
+        return closing_pcs, closing_weight.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+
+    @classmethod
+    def _opening_total(cls, cursor, delivery_date, product, sub_product, include_delivery_date):
+        date_operator = "<=" if include_delivery_date else "<"
+        cursor.execute(f"""
+            SELECT
+                COALESCE(SUM(COALESCE(SupplierReciptPcs, 0) + COALESCE(SaleReturnReciptPcs, 0)
+                    + COALESCE(KVCoinReciptPcs, 0) - COALESCE(SupplierTaggingPcs, 0)
+                    - COALESCE(AasariTaggingPcs, 0)), 0),
+                COALESCE(SUM(COALESCE(SupplierReciptWeight, 0) + COALESCE(SaleReturnReciptWeight, 0)
+                    + COALESCE(KVCoinReciptWeight, 0) - COALESCE(SupplierTaggingWeight, 0)
+                    - COALESCE(AasariTaggingWeight, 0)), 0)
+            FROM {cls.table_name}
+            WHERE DelievaryDate {date_operator} %s
+              AND Product = %s
+              AND (SubProduct = %s OR (SubProduct IS NULL AND %s IS NULL))
+        """, [delivery_date, product, sub_product, sub_product])
+        totals = cursor.fetchone()
+        return totals if totals else (0, Decimal("0.000"))
+
+    @classmethod
+    def _opening_before(cls, cursor, delivery_date, product, sub_product):
+        return cls._opening_total(cursor, delivery_date, product, sub_product, False)
+
+    @classmethod
+    def _opening_for_new_entry(cls, cursor, delivery_date, product, sub_product):
+        return cls._opening_total(cursor, delivery_date, product, sub_product, True)
+
+    @classmethod
+    def _recalculate_from(cls, cursor, delivery_date):
+        balances_by_key = {}
+        cursor.execute(f"""
+            SELECT CoinDollarNonTaggedID, DelievaryDate, Product, SubProduct, {", ".join(cls.movement_fields)}
+            FROM {cls.table_name}
+            WHERE DelievaryDate >= %s
+            ORDER BY DelievaryDate ASC, CoinDollarNonTaggedID ASC
+        """, [delivery_date])
+        for row in cursor.fetchall():
+            record_id, _current_date, product, sub_product, *raw_movements = row
+            balance_key = (product, sub_product)
+            if balance_key not in balances_by_key:
+                balances_by_key[balance_key] = cls._opening_before(cursor, delivery_date, product, sub_product)
+            opening_pcs, opening_weight = balances_by_key[balance_key]
+            movements = cls._movement_values(dict(zip(cls.movement_fields, raw_movements)))
+            closing_pcs, closing_weight = cls._closing_values(opening_pcs, opening_weight, movements)
+            cursor.execute(f"""
+                UPDATE {cls.table_name}
+                SET OpeningPcs = %s, OpeningWeight = %s, ClosingPcs = %s, ClosingWeight = %s
+                WHERE CoinDollarNonTaggedID = %s
+            """, [opening_pcs, opening_weight, closing_pcs, closing_weight, record_id])
+            balances_by_key[balance_key] = (closing_pcs, closing_weight)
+
+    @staticmethod
+    def _date_key(value):
+        if callable(getattr(value, "isoformat", None)):
+            return value.isoformat()[:10]
+        return str(value).strip()[:10]
+
+    @staticmethod
+    def _matches_filter(value, requested):
+        return not requested or (value or "").strip().casefold() == requested.casefold()
+
+    def get(self, request):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        filters = CoinDollarNonTaggedFilterSerializer(data=request.query_params)
+        if not filters.is_valid():
+            return Response(filters.errors, status=400)
+        try:
+            with connections["custom_report"].cursor() as cursor:
+                cursor.execute(f"""
+                    SELECT CoinDollarNonTaggedID, DelievaryDate, Product, SubProduct,
+                           OpeningPcs, OpeningWeight,
+                           SupplierReciptPcs, SupplierReciptWeight,
+                           SaleReturnReciptPcs, SaleReturnReciptWeight,
+                           KVCoinReciptPcs, KVCoinReciptWeight,
+                           SupplierTaggingPcs, SupplierTaggingWeight,
+                           AasariTaggingPcs, AasariTaggingWeight,
+                           ClosingPcs, ClosingWeight, CompanyName, Remarks
+                    FROM {self.table_name}
+                    ORDER BY DelievaryDate ASC, CoinDollarNonTaggedID ASC
+                """)
+                rows = cursor.fetchall()
+        except DatabaseError:
+            return Response({"detail": "Could not read Coin Dollar Non-Tagged records. Check the table and server log."}, status=503)
+
+        fields = (
+            "CoinDollarNonTaggedID", "DelievaryDate", "Product", "SubProduct", "OpeningPcs", "OpeningWeight",
+            "SupplierReciptPcs", "SupplierReciptWeight", "SaleReturnReciptPcs", "SaleReturnReciptWeight",
+            "KVCoinReciptPcs", "KVCoinReciptWeight", "SupplierTaggingPcs", "SupplierTaggingWeight",
+            "AasariTaggingPcs", "AasariTaggingWeight", "ClosingPcs", "ClosingWeight", "CompanyName", "Remarks",
+        )
+        records = [dict(zip(fields, row)) for row in rows]
+        records_by_date_key = {}
+        for record in records:
+            key = (record["Product"], record["SubProduct"])
+            date_key = self._date_key(record["DelievaryDate"])
+            record["_deliveryDateKey"] = date_key
+            records_by_date_key.setdefault((date_key, key), []).append(record)
+
+        requested_product = filters.validated_data.get("product")
+        requested_sub_product = filters.validated_data.get("subProduct")
+        balances_by_key = {}
+        result_records = []
+        for date_key, balance_key in sorted(
+            records_by_date_key,
+            key=lambda item: (
+                item[0],
+                item[1][0] is None,
+                (item[1][0] or "").casefold(),
+                item[1][1] is None,
+                (item[1][1] or "").casefold(),
+            ),
+        ):
+            day_records = records_by_date_key[(date_key, balance_key)]
+            opening_pcs, opening_weight = balances_by_key.get(balance_key, (0, Decimal("0.000")))
+            for record in day_records:
+                movements = self._movement_values(record)
+                closing_pcs, closing_weight = self._closing_values(opening_pcs, opening_weight, movements)
+                calculated_record = {
+                    **record,
+                    "OpeningPcs": opening_pcs,
+                    "OpeningWeight": opening_weight,
+                    "ClosingPcs": closing_pcs,
+                    "ClosingWeight": closing_weight,
+                }
+                if (
+                    self._matches_filter(balance_key[0], requested_product)
+                    and self._matches_filter(balance_key[1], requested_sub_product)
+                ):
+                    serialized = dict(CoinDollarNonTaggedRecordSerializer(calculated_record).data)
+                    serialized["isCarryForward"] = False
+                    result_records.append(serialized)
+                opening_pcs, opening_weight = closing_pcs, closing_weight
+            balances_by_key[balance_key] = (opening_pcs, opening_weight)
+
+        result_records.sort(
+            key=lambda record: (
+                self._date_key(record["DelievaryDate"]),
+                (record.get("Product") or "").casefold(),
+                (record.get("SubProduct") or "").casefold(),
+                record.get("CoinDollarNonTaggedID") or 0,
+            ),
+            reverse=True,
+        )
+        return Response({"results": result_records})
+
+    def post(self, request):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        serializer = CoinDollarNonTaggedInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        movements = self._movement_values(values)
+        product, sub_product = values["Product"], values.get("SubProduct")
+        try:
+            with transaction.atomic(using="custom_report"):
+                with connections["custom_report"].cursor() as cursor:
+                    self._acquire_balance_lock(cursor)
+                    opening_pcs, opening_weight = self._opening_for_new_entry(
+                        cursor, values["DelievaryDate"], product, sub_product
+                    )
+                    closing_pcs, closing_weight = self._closing_values(opening_pcs, opening_weight, movements)
+                    fields = (*self.input_fields, "OpeningPcs", "OpeningWeight", "ClosingPcs", "ClosingWeight")
+                    params = [movements[field] if field in movements else values.get(field) for field in self.input_fields]
+                    params += [opening_pcs, opening_weight, closing_pcs, closing_weight]
+                    cursor.execute(f"""
+                        INSERT INTO {self.table_name} ({", ".join(fields)})
+                        OUTPUT INSERTED.CoinDollarNonTaggedID
+                        VALUES ({", ".join(["%s"] * len(fields))})
+                    """, params)
+                    record_id = cursor.fetchone()[0]
+                    self._recalculate_from(cursor, values["DelievaryDate"])
+        except DatabaseError:
+            return Response({"detail": "Could not save the Coin Dollar Non-Tagged record. Check the table and server log."}, status=503)
+        except RuntimeError:
+            return Response({"detail": "The balance is being updated by another request. Try again."}, status=409)
+        return Response({"status": "success", "id": record_id}, status=201)
+
+    def put(self, request, record_id=None):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        if not record_id or record_id < 1:
+            return Response({"detail": "A valid Coin Dollar Non-Tagged record ID is required."}, status=400)
+        serializer = CoinDollarNonTaggedInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        movements = self._movement_values(values)
+        try:
+            with transaction.atomic(using="custom_report"):
+                with connections["custom_report"].cursor() as cursor:
+                    self._acquire_balance_lock(cursor)
+                    cursor.execute(f"SELECT DelievaryDate FROM {self.table_name} WHERE CoinDollarNonTaggedID = %s", [record_id])
+                    existing = cursor.fetchone()
+                    if not existing:
+                        return Response({"detail": "Coin Dollar Non-Tagged record not found."}, status=404)
+                    old_date = existing[0]
+                    assignments = ", ".join(f"{field} = %s" for field in self.input_fields)
+                    params = [movements[field] if field in movements else values.get(field) for field in self.input_fields]
+                    cursor.execute(
+                        f"UPDATE {self.table_name} SET {assignments} WHERE CoinDollarNonTaggedID = %s",
+                        [*params, record_id],
+                    )
+                    self._recalculate_from(cursor, min(old_date, values["DelievaryDate"]))
+        except DatabaseError:
+            return Response({"detail": "Could not update the Coin Dollar Non-Tagged record. Check the table and server log."}, status=503)
+        except RuntimeError:
+            return Response({"detail": "The balance is being updated by another request. Try again."}, status=409)
+        return Response({"status": "success", "id": record_id})
+
+    def delete(self, request, record_id=None):
+        auth_error = self._require_session(request)
+        if auth_error:
+            return auth_error
+        if not record_id or record_id < 1:
+            return Response({"detail": "A valid Coin Dollar Non-Tagged record ID is required."}, status=400)
+        try:
+            with transaction.atomic(using="custom_report"):
+                with connections["custom_report"].cursor() as cursor:
+                    self._acquire_balance_lock(cursor)
+                    cursor.execute(f"SELECT DelievaryDate FROM {self.table_name} WHERE CoinDollarNonTaggedID = %s", [record_id])
+                    existing = cursor.fetchone()
+                    if not existing:
+                        return Response({"detail": "Coin Dollar Non-Tagged record not found."}, status=404)
+                    cursor.execute(f"DELETE FROM {self.table_name} WHERE CoinDollarNonTaggedID = %s", [record_id])
+                    self._recalculate_from(cursor, existing[0])
+        except DatabaseError:
+            return Response({"detail": "Could not delete the Coin Dollar Non-Tagged record. Check the table and server log."}, status=503)
         except RuntimeError:
             return Response({"detail": "The balance is being updated by another request. Try again."}, status=409)
         return Response({"status": "success", "id": record_id})

@@ -994,6 +994,10 @@ def login_view(request):
             "name": "Aasari Wise Non-Tagged Form & Report",
             "description": "Sign in to manage Aasari receipt, tagging, and balance records.",
         },
+        reverse("coinDollarNonTaggedFormReport"): {
+            "name": "Coin Dollar Non-Tagged Form & Report",
+            "description": "Sign in to manage Coin Dollar receipts, tagging, and balances.",
+        },
     }
     login_page = login_pages.get(destination_path, {
         "name": "Ornament Purity Form & Report",
@@ -1005,6 +1009,7 @@ def login_view(request):
         reverse("supplierNonTaggedConsolidatedReport"),
     }
     is_aasari_non_tagged_login = destination_path == reverse("aasariNonTaggedFormReport")
+    is_coin_dollar_non_tagged_login = destination_path == reverse("coinDollarNonTaggedFormReport")
 
     if request.method == "POST":
         username = request.POST.get("username")
@@ -1029,6 +1034,11 @@ def login_view(request):
                 **login_context,
                 "error": "This account is not authorized for the Aasari Wise Non-Tagged Report.",
             })
+        if user and is_coin_dollar_non_tagged_login and (user[1] or "").strip() != "NonTagAasari":
+            return render(request, "login.html", {
+                **login_context,
+                "error": "This account is not authorized for the Coin Dollar Non-Tagged Report.",
+            })
 
         if user:
             # Store session
@@ -1041,6 +1051,11 @@ def login_view(request):
                 }
             elif destination_path == reverse("aasariNonTaggedFormReport"):
                 request.session["aasariNonTaggedAuth"] = {
+                    "username": username,
+                    "loginAdmin": (user[1] or "").strip(),
+                }
+            elif destination_path == reverse("coinDollarNonTaggedFormReport"):
+                request.session["coinDollarNonTaggedAuth"] = {
                     "username": username,
                     "loginAdmin": (user[1] or "").strip(),
                 }
@@ -1064,6 +1079,9 @@ def logout_view(request):
     if scope == "aasari-non-tagged":
         request.session.pop("aasariNonTaggedAuth", None)
         return redirect(f"{reverse('login')}?next={reverse('aasariNonTaggedFormReport')}")
+    if scope == "coin-dollar-non-tagged":
+        request.session.pop("coinDollarNonTaggedAuth", None)
+        return redirect(f"{reverse('login')}?next={reverse('coinDollarNonTaggedFormReport')}")
     request.session.flush()
     return redirect('/login/')
 
@@ -1441,6 +1459,16 @@ def aasariNonTaggedFormReport(request):
         return redirect_to_login(request.get_full_path(), login_url=reverse("login"))
     return render(request, "aasariNonTaggedFormReport.html", {
         "apiUrl": reverse("aasariNonTaggedApi"),
+        "currentDeliveryDate": datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat(),
+    })
+
+
+def coinDollarNonTaggedFormReport(request):
+    auth = request.session.get("coinDollarNonTaggedAuth", {})
+    if not auth.get("username") or auth.get("loginAdmin") != "NonTagAasari":
+        return redirect_to_login(request.get_full_path(), login_url=reverse("login"))
+    return render(request, "coinDollarNonTaggedFormReport.html", {
+        "apiUrl": reverse("coinDollarNonTaggedApi"),
         "currentDeliveryDate": datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat(),
     })
 

@@ -286,3 +286,46 @@ class AasariNonTaggedRecordSerializer(AasariNonTaggedInputSerializer):
     OpeningWeight = serializers.DecimalField(max_digits=18, decimal_places=3)
     ClosingPcs = serializers.IntegerField()
     ClosingWeight = serializers.DecimalField(max_digits=18, decimal_places=3)
+
+
+class CoinDollarNonTaggedInputSerializer(serializers.Serializer):
+    DelievaryDate = serializers.DateField(input_formats=["%Y-%m-%d"])
+    Product = serializers.CharField(max_length=100, default="Coin Dollar")
+    SubProduct = serializers.CharField(max_length=150, required=False, allow_null=True, allow_blank=True)
+    SupplierReciptPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    SupplierReciptWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
+    SaleReturnReciptPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    SaleReturnReciptWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
+    KVCoinReciptPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    KVCoinReciptWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
+    SupplierTaggingPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    SupplierTaggingWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
+    AasariTaggingPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    AasariTaggingWeight = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=0, required=False, allow_null=True)
+    CompanyName = serializers.CharField(max_length=100, required=False, allow_null=True, allow_blank=True)
+    Remarks = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
+
+    def validate_Product(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Product is required.")
+        return value
+
+
+class CoinDollarNonTaggedFilterSerializer(serializers.Serializer):
+    product = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    subProduct = serializers.CharField(required=False, allow_blank=True, max_length=150)
+
+    def validate(self, attrs):
+        for field_name in ("product", "subProduct"):
+            if field_name in attrs:
+                attrs[field_name] = attrs[field_name].strip()
+        return attrs
+
+
+class CoinDollarNonTaggedRecordSerializer(CoinDollarNonTaggedInputSerializer):
+    CoinDollarNonTaggedID = serializers.IntegerField(min_value=1)
+    OpeningPcs = serializers.IntegerField()
+    OpeningWeight = serializers.DecimalField(max_digits=18, decimal_places=3)
+    ClosingPcs = serializers.IntegerField()
+    ClosingWeight = serializers.DecimalField(max_digits=18, decimal_places=3)
