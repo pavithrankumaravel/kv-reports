@@ -329,3 +329,7 @@ class CoinDollarNonTaggedRecordSerializer(CoinDollarNonTaggedInputSerializer):
     OpeningWeight = serializers.DecimalField(max_digits=18, decimal_places=3)
     ClosingPcs = serializers.IntegerField()
     ClosingWeight = serializers.DecimalField(max_digits=18, decimal_places=3)
+
+
+class AasariNonTaggedConsolidatedFilterSerializer(serializers.Serializer):
+    asOnDate = serializers.DateField(input_formats=["%Y-%m-%d"])

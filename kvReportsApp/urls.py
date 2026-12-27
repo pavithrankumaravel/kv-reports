@@ -1,6 +1,6 @@
 from django.urls import path
 from .views import *
-from .api_views import AasariNonTaggedAPI, CoinDollarNonTaggedAPI, GoldEstimateAPI, GoldEstimateKPadAvailabilityAPI, GoldEstimateMultipleAPI, NonTaggedAPI, NonTaggedConsolidatedReportAPI, SilverEstimateAPI
+from .api_views import AasariNonTaggedAPI, AasariNonTaggedConsolidatedReportAPI, CoinDollarNonTaggedAPI, GoldEstimateAPI, GoldEstimateKPadAvailabilityAPI, GoldEstimateMultipleAPI, NonTaggedAPI, NonTaggedConsolidatedReportAPI, SilverEstimateAPI
 
 urlpatterns = [
     path('', home, name="home"),
@@ -39,6 +39,8 @@ urlpatterns = [
     path('aasariNonTaggedFormReport/', aasariNonTaggedFormReport, name="aasariNonTaggedFormReport"),
     path("api/aasari-non-tagged/", AasariNonTaggedAPI.as_view(), name="aasariNonTaggedApi"),
     path("api/aasari-non-tagged/<int:record_id>/", AasariNonTaggedAPI.as_view(), name="aasariNonTaggedDetailApi"),
+    path('aasariNonTaggedConsolidatedReport/', aasariNonTaggedConsolidatedReport, name="aasariNonTaggedConsolidatedReport"),
+    path("api/aasari-non-tagged/consolidated/", AasariNonTaggedConsolidatedReportAPI.as_view(), name="aasariNonTaggedConsolidatedApi"),
     path('coinDollarNonTaggedFormReport/', coinDollarNonTaggedFormReport, name="coinDollarNonTaggedFormReport"),
     path("api/coin-dollar-non-tagged/", CoinDollarNonTaggedAPI.as_view(), name="coinDollarNonTaggedApi"),
     path("api/coin-dollar-non-tagged/<int:record_id>/", CoinDollarNonTaggedAPI.as_view(), name="coinDollarNonTaggedDetailApi"),
