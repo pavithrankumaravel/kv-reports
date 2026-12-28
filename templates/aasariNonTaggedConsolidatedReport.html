@@ -57,7 +57,7 @@
         <section class="card-panel">
             <div class="card-heading">
                 <h2>Consolidated records</h2>
-                <p>Supplier totals include qualifying non-tagged weight differences of at least 0.800 g. Aasari totals use the latest SubProduct balances on the selected date.</p>
+                <p>Supplier/Aasari values combine qualifying supplier non-tagged totals with the absolute Aasari tagging/receipt differences. Total values use the latest Aasari and Coin Dollar balances on the selected date.</p>
             </div>
             <div class="card-body">
                 <div class="filters mb-4" aria-label="Consolidated report date filter">
@@ -68,8 +68,8 @@
                 <div class="table-responsive">
                     <table id="consolidatedTable" class="display table table-bordered align-middle">
                         <thead><tr>
-                            <th>Sub-Product Name</th><th>Supplier Pcs</th><th>Supplier Weight</th>
-                            <th>Old Pcs</th><th>Old Weight</th><th>Aasari Pcs</th><th>Aasari Weight</th>
+                            <th>Sub-Product Name</th><th>Supplier/Aasari Pcs</th><th>Supplier/Aasari Weight</th>
+                            <th>Old Pcs</th><th>Old Weight</th><th>Total Pcs</th><th>Total Weight</th>
                         </tr></thead>
                         <tbody></tbody>
                     </table>
@@ -121,14 +121,14 @@
                 if(!response.ok)throw new Error(payload.detail||JSON.stringify(payload));
                 table.clear();
                 (payload.rows||[]).forEach(row=>table.row.add([
-                    safe(row.subProduct),safe(row.supplierPcs),safe(row.supplierWeight),safe(row.oldPcs),
-                    safe(row.oldWeight),safe(row.aasariPcs),safe(row.aasariWeight)
+                    safe(row.subProduct),safe(row.supplierAasariPcs),safe(row.supplierAasariWeight),
+                    safe(row.oldPcs),safe(row.oldWeight),safe(row.totalPcs),safe(row.totalWeight)
                 ]));
                 const totals=payload.totals||{};
                 table.row.add([
-                    "<strong>TOTAL</strong>",`<strong>${safe(totals.supplierPcs??0)}</strong>`,`<strong>${safe(totals.supplierWeight??"0.000")}</strong>`,
+                    "<strong>TOTAL</strong>",`<strong>${safe(totals.supplierAasariPcs??0)}</strong>`,`<strong>${safe(totals.supplierAasariWeight??"0.000")}</strong>`,
                     `<strong>${safe(totals.oldPcs??0)}</strong>`,`<strong>${safe(totals.oldWeight??"0.000")}</strong>`,
-                    `<strong>${safe(totals.aasariPcs??0)}</strong>`,`<strong>${safe(totals.aasariWeight??"0.000")}</strong>`
+                    `<strong>${safe(totals.totalPcs??0)}</strong>`,`<strong>${safe(totals.totalWeight??"0.000")}</strong>`
                 ]);
                 table.draw(); status.textContent=`${(payload.rows||[]).length} SubProduct row(s) · As on ${payload.asOnDate}`;
             }catch(error){table.clear().draw();status.className="text-danger";status.textContent=error.message;}

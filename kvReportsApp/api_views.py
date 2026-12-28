@@ -762,6 +762,17 @@ class AasariNonTaggedConsolidatedReportAPI(APIView):
                           AND ABS({supplier_difference}) >= %s
                         GROUP BY SubProduct
                     ),
+                    AasariDifferenceTotals AS
+                    (
+                        SELECT SubProduct,
+                               ABS(SUM(CAST(COALESCE(AasariTaggingPcs, 0) AS BIGINT))
+                                   - SUM(CAST(COALESCE(AasariReciptPcs, 0) AS BIGINT))) AS Pcs,
+                               ABS(SUM(COALESCE(AasariTaggingWeight, 0))
+                                   - SUM(COALESCE(AasariReciptWeight, 0))) AS Weight
+                        FROM CustomReport.dbo.AasariWiseNonTagged
+                        WHERE DelievaryDate <= %s
+                        GROUP BY SubProduct
+                    ),
                     AasariRanked AS
                     (
                         SELECT Product, SubProduct, ClosingPcs, ClosingWeight,
@@ -802,10 +813,12 @@ class AasariNonTaggedConsolidatedReportAPI(APIView):
                     )
                     SELECT N'Supplier' AS SourceName, SubProduct, Pcs, Weight FROM SupplierTotals
                     UNION ALL
-                    SELECT N'Aasari' AS SourceName, SubProduct, Pcs, Weight FROM AasariTotals
+                    SELECT N'AasariDifference' AS SourceName, SubProduct, Pcs, Weight FROM AasariDifferenceTotals
                     UNION ALL
-                    SELECT N'Coin Dollar' AS SourceName, SubProduct, Pcs, Weight FROM CoinDollarTotals
-                """, [as_on_date, self.minimum_supplier_weight, as_on_date, as_on_date])
+                    SELECT N'Total' AS SourceName, SubProduct, Pcs, Weight FROM AasariTotals
+                    UNION ALL
+                    SELECT N'Total' AS SourceName, SubProduct, Pcs, Weight FROM CoinDollarTotals
+                """, [as_on_date, self.minimum_supplier_weight, as_on_date, as_on_date, as_on_date])
                 source_rows = cursor.fetchall()
         except DatabaseError:
             return Response({"detail": "Could not build the Aasari Wise Non-Tagged Consolidated Report. Check that the source tables exist and review the server log."}, status=503)
@@ -815,60 +828,63 @@ class AasariNonTaggedConsolidatedReportAPI(APIView):
             sub_product = (raw_sub_product or "").strip() or "Unspecified SubProduct"
             item = grouped.setdefault(sub_product, {
                 "subProduct": sub_product,
-                "supplierPcs": 0,
-                "supplierWeight": Decimal("0.000"),
-                "aasariPcs": 0,
-                "aasariWeight": Decimal("0.000"),
+                "supplierAasariPcs": 0,
+                "supplierAasariWeight": Decimal("0.000"),
+                "totalPcs": 0,
+                "totalWeight": Decimal("0.000"),
             })
             if source == "Supplier":
-                item["supplierPcs"] += int(pcs or 0)
-                item["supplierWeight"] += Decimal(str(weight or 0))
+                item["supplierAasariPcs"] += int(pcs or 0)
+                item["supplierAasariWeight"] += Decimal(str(weight or 0))
+            elif source == "AasariDifference":
+                item["supplierAasariPcs"] += int(pcs or 0)
+                item["supplierAasariWeight"] += Decimal(str(weight or 0))
             else:
-                item["aasariPcs"] += int(pcs or 0)
-                item["aasariWeight"] += Decimal(str(weight or 0))
+                item["totalPcs"] += int(pcs or 0)
+                item["totalWeight"] += Decimal(str(weight or 0))
 
         def format_weight(value):
             return format(value.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP), ".3f")
 
         result_rows = []
         totals = {
-            "supplierPcs": 0,
-            "supplierWeight": Decimal("0.000"),
+            "supplierAasariPcs": 0,
+            "supplierAasariWeight": Decimal("0.000"),
             "oldPcs": 0,
             "oldWeight": Decimal("0.000"),
-            "aasariPcs": 0,
-            "aasariWeight": Decimal("0.000"),
+            "totalPcs": 0,
+            "totalWeight": Decimal("0.000"),
         }
         for sub_product in sorted(grouped, key=str.casefold):
             item = grouped[sub_product]
-            old_pcs = abs(item["aasariPcs"] - item["supplierPcs"])
-            old_weight = abs(item["aasariWeight"] - item["supplierWeight"])
+            old_pcs = abs(item["totalPcs"] - item["supplierAasariPcs"])
+            old_weight = abs(item["totalWeight"] - item["supplierAasariWeight"])
             result_rows.append({
                 "subProduct": sub_product,
-                "supplierPcs": item["supplierPcs"],
-                "supplierWeight": format_weight(item["supplierWeight"]),
+                "supplierAasariPcs": item["supplierAasariPcs"],
+                "supplierAasariWeight": format_weight(item["supplierAasariWeight"]),
                 "oldPcs": old_pcs,
                 "oldWeight": format_weight(old_weight),
-                "aasariPcs": item["aasariPcs"],
-                "aasariWeight": format_weight(item["aasariWeight"]),
+                "totalPcs": item["totalPcs"],
+                "totalWeight": format_weight(item["totalWeight"]),
             })
-            totals["supplierPcs"] += item["supplierPcs"]
-            totals["supplierWeight"] += item["supplierWeight"]
+            totals["supplierAasariPcs"] += item["supplierAasariPcs"]
+            totals["supplierAasariWeight"] += item["supplierAasariWeight"]
             totals["oldPcs"] += old_pcs
             totals["oldWeight"] += old_weight
-            totals["aasariPcs"] += item["aasariPcs"]
-            totals["aasariWeight"] += item["aasariWeight"]
+            totals["totalPcs"] += item["totalPcs"]
+            totals["totalWeight"] += item["totalWeight"]
 
         return Response({
             "asOnDate": as_on_date.isoformat(),
             "rows": result_rows,
             "totals": {
-                "supplierPcs": totals["supplierPcs"],
-                "supplierWeight": format_weight(totals["supplierWeight"]),
+                "supplierAasariPcs": totals["supplierAasariPcs"],
+                "supplierAasariWeight": format_weight(totals["supplierAasariWeight"]),
                 "oldPcs": totals["oldPcs"],
                 "oldWeight": format_weight(totals["oldWeight"]),
-                "aasariPcs": totals["aasariPcs"],
-                "aasariWeight": format_weight(totals["aasariWeight"]),
+                "totalPcs": totals["totalPcs"],
+                "totalWeight": format_weight(totals["totalWeight"]),
             },
         })
 
