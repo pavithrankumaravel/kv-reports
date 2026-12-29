@@ -213,10 +213,12 @@ class NonTaggedInputSerializer(serializers.Serializer):
     Product = serializers.CharField(max_length=100, required=False, allow_null=True, allow_blank=True)
     SubProduct = serializers.CharField(max_length=150, required=False, allow_null=True, allow_blank=True)
     Pcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    LotPcs = serializers.IntegerField(min_value=0, required=False, allow_null=True)
     GrsWt = serializers.DecimalField(max_digits=18, decimal_places=3, required=False, allow_null=True)
     SupplierOrAasari = serializers.CharField(max_length=150, required=False, allow_null=True, allow_blank=True)
     LotNo = serializers.CharField(max_length=50, required=False, allow_null=True, allow_blank=True)
-    LotDate = serializers.DateField(required=False, allow_null=True, input_formats=["%Y-%m-%d"])
+    FromLotDate = serializers.DateField(required=False, allow_null=True, input_formats=["%Y-%m-%d"])
+    ToLotDate = serializers.DateField(required=False, allow_null=True, input_formats=["%Y-%m-%d"])
     LotWeight = serializers.DecimalField(max_digits=18, decimal_places=3, required=False, allow_null=True)
     CompanyName = serializers.CharField(max_length=100, required=False, allow_null=True, allow_blank=True)
     Remarks = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
@@ -230,6 +232,7 @@ class NonTaggedInputSerializer(serializers.Serializer):
 
 class NonTaggedRecordSerializer(NonTaggedInputSerializer):
     NonTaggedID = serializers.IntegerField(min_value=1)
+    PcsDifference = serializers.IntegerField(required=False, allow_null=True)
     WeightDifference = serializers.DecimalField(max_digits=18, decimal_places=3, required=False, allow_null=True)
     DaysDifference = serializers.IntegerField(required=False, allow_null=True)
 
@@ -237,6 +240,8 @@ class NonTaggedRecordSerializer(NonTaggedInputSerializer):
 class NonTaggedReportFilterSerializer(serializers.Serializer):
     fromDate = serializers.DateField(required=False, input_formats=["%Y-%m-%d"])
     toDate = serializers.DateField(required=False, input_formats=["%Y-%m-%d"])
+    fromLotDate = serializers.DateField(required=False, input_formats=["%Y-%m-%d"])
+    toLotDate = serializers.DateField(required=False, input_formats=["%Y-%m-%d"])
     supplier = serializers.CharField(required=False, allow_blank=True, max_length=150)
     product = serializers.CharField(required=False, allow_blank=True, max_length=100)
     subProduct = serializers.CharField(required=False, allow_blank=True, max_length=150)
@@ -244,8 +249,12 @@ class NonTaggedReportFilterSerializer(serializers.Serializer):
     def validate(self, attrs):
         from_date = attrs.get("fromDate")
         to_date = attrs.get("toDate")
+        from_lot_date = attrs.get("fromLotDate")
+        to_lot_date = attrs.get("toLotDate")
         if from_date and to_date and from_date > to_date:
             raise serializers.ValidationError({"toDate": "To Date must be on or after From Date."})
+        if from_lot_date and to_lot_date and from_lot_date > to_lot_date:
+            raise serializers.ValidationError({"toLotDate": "To Lot Date must be on or after From Lot Date."})
         for field_name in ("supplier", "product", "subProduct"):
             if field_name in attrs:
                 attrs[field_name] = attrs[field_name].strip()

@@ -85,7 +85,10 @@
                         <div class="nt-field"><label for="GrsWt">Gross Weight (g)</label><input class="form-control" type="number" id="GrsWt" min="0" step="0.001" inputmode="decimal"></div>
                         <div class="nt-field"><label for="SupplierOrAasari">Supplier</label><input class="form-control" type="text" id="SupplierOrAasari" maxlength="150"></div>
                         <div class="nt-field"><label for="LotNo">Lot No.</label><input class="form-control" type="text" id="LotNo" maxlength="50"></div>
-                        <div class="nt-field"><label for="LotDate">Lot Date</label><input class="form-control" type="date" id="LotDate"></div>
+                        <div class="nt-field"><label for="FromLotDate">From Lot Date</label><input class="form-control" type="date" id="FromLotDate"></div>
+                        <div class="nt-field"><label for="ToLotDate">To Lot Date</label><input class="form-control" type="date" id="ToLotDate"></div>
+                        <div class="nt-field"><label for="LotPcs">Lot Pcs</label><input class="form-control" type="number" id="LotPcs" min="0" step="1" inputmode="numeric"></div>
+                        <div class="nt-field"><label for="PcsDifference">Pcs Difference</label><input class="form-control" type="text" id="PcsDifference" readonly></div>
                         <div class="nt-field"><label for="LotWeight">Lot Weight (g)</label><input class="form-control" type="number" id="LotWeight" min="0" step="0.001" inputmode="decimal"></div>
                         <div class="nt-field"><label for="WeightDifference">Weight Difference (g)</label><input class="form-control" type="text" id="WeightDifference" readonly></div>
                         <div class="nt-field"><label for="DaysDifference">Days Difference</label><input class="form-control" type="text" id="DaysDifference" readonly></div>
@@ -106,8 +109,8 @@
             <div class="nt-card-heading"><h2>Supplier Wise Non-Tagged Report</h2><p>Search, sort, export, edit, or delete saved entries.</p></div>
             <div class="nt-card-body nt-report-wrap">
                 <div class="nt-report-filters" aria-label="Report filters">
-                    <div class="nt-field"><label for="filterFromDate">From Date</label><input class="form-control" type="date" id="filterFromDate"></div>
-                    <div class="nt-field"><label for="filterToDate">To Date</label><input class="form-control" type="date" id="filterToDate"></div>
+                    <div class="nt-field"><label for="filterFromLotDate">From Lot Date</label><input class="form-control" type="date" id="filterFromLotDate"></div>
+                    <div class="nt-field"><label for="filterToLotDate">To Lot Date</label><input class="form-control" type="date" id="filterToLotDate"></div>
                     <div class="nt-field"><label for="filterSupplier">Supplier</label><select class="form-select" id="filterSupplier"><option value="">All</option></select></div>
                     <div class="nt-field"><label for="filterProduct">Product</label><select class="form-select" id="filterProduct"><option value="">All</option></select></div>
                     <div class="nt-field"><label for="filterSubProduct">SubProduct</label><select class="form-select" id="filterSubProduct"><option value="">All</option></select></div>
@@ -117,8 +120,8 @@
                 <table id="nonTaggedTable" class="display table table-striped table-bordered">
                     <thead><tr>
                         <th>Delivery Date</th><th>Delivery Challan No.</th><th>Product</th><th>Sub Product</th><th>Pcs</th>
-                        <th>Gross Weight (g)</th><th>Supplier</th><th>Lot No.</th><th>Lot Date</th>
-                        <th>Lot Weight (g)</th><th>Weight Difference (g)</th><th>Days Difference</th><th>Company Name</th><th>Remarks</th><th>Action</th>
+                        <th>Gross Weight (g)</th><th>Supplier</th><th>Lot No.</th><th>From Lot Date</th><th>To Lot Date</th>
+                        <th>Lot Pcs</th><th>Lot Weight (g)</th><th>Pcs Difference</th><th>Weight Difference (g)</th><th>Days Difference</th><th>Company Name</th><th>Remarks</th><th>Action</th>
                     </tr></thead>
                     <tbody></tbody>
                 </table>
@@ -140,10 +143,10 @@
         const status = document.getElementById("formStatus");
         const inputFields = [
             "DelievaryDate", "DelivaryChallanNo", "Product", "SubProduct", "Pcs", "GrsWt",
-            "SupplierOrAasari", "LotNo", "LotDate", "LotWeight", "CompanyName", "Remarks"
+            "SupplierOrAasari", "LotNo", "FromLotDate", "ToLotDate", "LotPcs", "LotWeight", "CompanyName", "Remarks"
         ];
-        const tableFields = [...inputFields.slice(0, 10), "WeightDifference", "DaysDifference", ...inputFields.slice(10)];
-        const dateFields = new Set(["DelievaryDate", "LotDate"]);
+        const tableFields = [...inputFields.slice(0, 12), "PcsDifference", "WeightDifference", "DaysDifference", ...inputFields.slice(12)];
+        const dateFields = new Set(["DelievaryDate", "FromLotDate", "ToLotDate"]);
         const weightFields = new Set(["GrsWt", "LotWeight"]);
         const recordsById = new Map();
         let allRecords = [];
@@ -168,17 +171,20 @@
         }
 
         function updateCalculatedDifferences() {
+            const pcs = document.getElementById("Pcs").value;
+            const lotPcs = document.getElementById("LotPcs").value;
+            document.getElementById("PcsDifference").value = String(Math.abs((lotPcs === "" ? 0 : Number(lotPcs)) - (pcs === "" ? 0 : Number(pcs))));
             const gross = document.getElementById("GrsWt").value;
             const lotWeight = document.getElementById("LotWeight").value;
             document.getElementById("WeightDifference").value =
                 ((lotWeight === "" ? 0 : Number(lotWeight)) - (gross === "" ? 0 : Number(gross))).toFixed(3);
             const delivery = document.getElementById("DelievaryDate").value;
-            const lotDate = document.getElementById("LotDate").value;
+            const lotDate = document.getElementById("FromLotDate").value;
             document.getElementById("DaysDifference").value = delivery && lotDate
                 ? String((Date.parse(`${lotDate}T00:00:00Z`) - Date.parse(`${delivery}T00:00:00Z`)) / 86400000) : "0";
         }
 
-        ["GrsWt", "LotWeight", "DelievaryDate", "LotDate"].forEach(id => {
+        ["Pcs", "LotPcs", "GrsWt", "LotWeight", "DelievaryDate", "FromLotDate", "ToLotDate"].forEach(id => {
             document.getElementById(id).addEventListener("input", updateCalculatedDifferences);
             document.getElementById(id).addEventListener("change", updateCalculatedDifferences);
         });
@@ -214,8 +220,8 @@
 
         document.getElementById("applyReportFilters").addEventListener("click", () => loadRecords());
         document.getElementById("clearReportFilters").addEventListener("click", () => {
-            document.getElementById("filterFromDate").value = "";
-            document.getElementById("filterToDate").value = "";
+            document.getElementById("filterFromLotDate").value = "";
+            document.getElementById("filterToLotDate").value = "";
             ["filterSupplier", "filterProduct", "filterSubProduct"].forEach(id => {
                 document.getElementById(id).value = "";
             });
@@ -236,7 +242,7 @@
             try {
                 const query = new URLSearchParams();
                 [
-                    ["fromDate", "filterFromDate"], ["toDate", "filterToDate"],
+                    ["fromLotDate", "filterFromLotDate"], ["toLotDate", "filterToLotDate"],
                     ["supplier", "filterSupplier"], ["product", "filterProduct"],
                     ["subProduct", "filterSubProduct"]
                 ].forEach(([parameter, elementId]) => {

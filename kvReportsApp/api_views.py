@@ -498,9 +498,9 @@ class NonTaggedAPI(APIView):
     table_name = "CustomReport.dbo.NonTagged"
     input_fields = (
         "DelievaryDate", "DelivaryChallanNo", "Product", "SubProduct", "Pcs", "GrsWt",
-        "SupplierOrAasari", "LotNo", "LotDate", "LotWeight", "CompanyName", "Remarks",
+        "SupplierOrAasari", "LotNo", "FromLotDate", "ToLotDate", "LotPcs", "LotWeight", "CompanyName", "Remarks",
     )
-    fields = (*input_fields, "WeightDifference", "DaysDifference")
+    fields = (*input_fields, "PcsDifference", "WeightDifference", "DaysDifference")
 
     def _require_session(self, request):
         auth = request.session.get("supplierNonTaggedAuth", {})
@@ -515,12 +515,13 @@ class NonTaggedAPI(APIView):
         # Missing weight inputs count as zero so the difference remains available.
         gross_weight = values.get("GrsWt") or Decimal("0.000")
         lot_weight = values.get("LotWeight") or Decimal("0.000")
+        pcs_difference = abs((values.get("LotPcs") or 0) - (values.get("Pcs") or 0))
         weight_difference = (lot_weight - gross_weight).quantize(Decimal("0.001"))
         delivery_date = values.get("DelievaryDate")
-        lot_date = values.get("LotDate")
+        lot_date = values.get("FromLotDate")
         # A missing lot date is treated as the delivery date, producing zero days.
         days_difference = (lot_date - delivery_date).days if lot_date and delivery_date else 0
-        return weight_difference, days_difference
+        return pcs_difference, weight_difference, days_difference
 
     def get(self, request):
         auth_error = self._require_session(request)
@@ -539,6 +540,12 @@ class NonTaggedAPI(APIView):
         if filter_values.get("toDate"):
             conditions.append("DelievaryDate <= %s")
             params.append(filter_values["toDate"])
+        if filter_values.get("fromLotDate"):
+            conditions.append("FromLotDate >= %s")
+            params.append(filter_values["fromLotDate"])
+        if filter_values.get("toLotDate"):
+            conditions.append("ToLotDate <= %s")
+            params.append(filter_values["toLotDate"])
         for query_name, column_name in (
             ("supplier", "SupplierOrAasari"),
             ("product", "Product"),
@@ -554,11 +561,12 @@ class NonTaggedAPI(APIView):
                 cursor.execute(f"""
                     SELECT NonTaggedID,
                            {", ".join(self.input_fields)},
+                           COALESCE(PcsDifference, ABS(COALESCE(LotPcs, 0) - COALESCE(Pcs, 0))) AS PcsDifference,
                            COALESCE(WeightDifference,
                                COALESCE(LotWeight, CONVERT(DECIMAL(18, 3), 0))
                                - COALESCE(GrsWt, CONVERT(DECIMAL(18, 3), 0))) AS WeightDifference,
                            COALESCE(DaysDifference,
-                               COALESCE(DATEDIFF(DAY, DelievaryDate, LotDate), 0)) AS DaysDifference
+                               COALESCE(DATEDIFF(DAY, DelievaryDate, FromLotDate), 0)) AS DaysDifference
                     FROM {self.table_name}
                     {where_clause}
                     ORDER BY NonTaggedID DESC
@@ -576,8 +584,8 @@ class NonTaggedAPI(APIView):
         serializer = NonTaggedInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
-        weight_difference, days_difference = self._calculated_values(values)
-        params = [values.get(field) for field in self.input_fields] + [weight_difference, days_difference]
+        pcs_difference, weight_difference, days_difference = self._calculated_values(values)
+        params = [values.get(field) for field in self.input_fields] + [pcs_difference, weight_difference, days_difference]
         try:
             with transaction.atomic(using="custom_report"):
                 with connections["custom_report"].cursor() as cursor:
@@ -600,9 +608,9 @@ class NonTaggedAPI(APIView):
         serializer = NonTaggedInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
-        weight_difference, days_difference = self._calculated_values(values)
+        pcs_difference, weight_difference, days_difference = self._calculated_values(values)
         assignments = ", ".join(f"{field} = %s" for field in self.fields)
-        params = [values.get(field) for field in self.input_fields] + [weight_difference, days_difference, record_id]
+        params = [values.get(field) for field in self.input_fields] + [pcs_difference, weight_difference, days_difference, record_id]
         try:
             with transaction.atomic(using="custom_report"):
                 with connections["custom_report"].cursor() as cursor:
@@ -755,10 +763,10 @@ class AasariNonTaggedConsolidatedReportAPI(APIView):
                     ;WITH SupplierTotals AS
                     (
                         SELECT SubProduct,
-                               SUM(CAST(COALESCE(Pcs, 0) AS BIGINT)) AS Pcs,
+                               SUM(CAST(COALESCE(PcsDifference, ABS(COALESCE(LotPcs, 0) - COALESCE(Pcs, 0))) AS BIGINT)) AS Pcs,
                                SUM(ABS({supplier_difference})) AS Weight
                         FROM CustomReport.dbo.NonTagged
-                        WHERE DelievaryDate <= %s
+                        WHERE FromLotDate <= %s
                           AND ABS({supplier_difference}) >= %s
                         GROUP BY SubProduct
                     ),
