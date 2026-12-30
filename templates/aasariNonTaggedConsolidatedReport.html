@@ -34,7 +34,8 @@
         #consolidatedTable { width:100% !important; }
         #consolidatedTable thead th { background:#f4f6f9; color:#344155; white-space:nowrap; }
         #consolidatedTable td:not(:first-child), #consolidatedTable th:not(:first-child) { text-align:right; }
-        #consolidatedTable tr.total-row td { background:#1d2a3b; color:#fff; font-weight:800; }
+        #consolidatedTable tr.product-total-row td { background:#f8f3e8; color:#855c17; font-weight:800; }
+        #consolidatedTable tr.grand-total-row td { background:#1d2a3b; color:#fff; font-weight:800; }
         .dataTables_wrapper .dataTables_length, .dataTables_wrapper .dataTables_filter,
         .dataTables_wrapper .dataTables_info, .dataTables_wrapper .dataTables_paginate { color:var(--muted); font-size:12px; }
         .dataTables_wrapper .dataTables_filter input, .dataTables_wrapper .dataTables_length select { min-height:34px; padding:5px 8px; border:1px solid #dce2e8; border-radius:7px; }
@@ -68,7 +69,7 @@
                 <div class="table-responsive">
                     <table id="consolidatedTable" class="display table table-bordered align-middle">
                         <thead><tr>
-                            <th>Sub-Product Name</th><th>Supplier/Aasari Pcs</th><th>Supplier/Aasari Weight</th>
+                            <th>Product</th><th>Sub-Product Name</th><th>Supplier/Aasari Pcs</th><th>Supplier/Aasari Weight</th>
                             <th>Old Pcs</th><th>Old Weight</th><th>Total Pcs</th><th>Total Weight</th>
                         </tr></thead>
                         <tbody></tbody>
@@ -91,7 +92,11 @@
         const table = $("#consolidatedTable").DataTable({
             ordering:false, pageLength:25, lengthMenu:[10,25,50,100],
             dom:'<"top"lBf>rt<"bottom"ip><"clear">',
-            createdRow:function(row){if((row.cells[0]?.textContent||"").trim()==="TOTAL")row.classList.add("total-row");},
+            createdRow:function(row){
+                const first=(row.cells[0]?.textContent||"").trim();
+                if(first.startsWith("Total — "))row.classList.add("product-total-row");
+                else if(first==="GRAND TOTAL")row.classList.add("grand-total-row");
+            },
             buttons:[
                 {
                     extend:"excelHtml5", text:"Excel", title:"Aasari Wise Non-Tagged Consolidated Report",
@@ -102,11 +107,20 @@
                         const cellXfs=$(styles).find("cellXfs"), boldStyleId=cellXfs.find("xf").length;
                         const boldXf=cellXfs.find("xf").first().clone(); boldXf.attr({fontId:fontId,applyFont:"1"}); cellXfs.append(boldXf); cellXfs.attr("count",boldStyleId+1);
                         const sheet=xlsx.xl.worksheets["sheet1.xml"];
-                        $(sheet).find("sheetData row").last().children("c").attr("s",boldStyleId);
+                        const sharedStrings=[];
+                        if(xlsx.xl["sharedStrings.xml"]){$(xlsx.xl["sharedStrings.xml"]).find("si").each(function(){sharedStrings.push($(this).text());});}
+                        $(sheet).find("sheetData row").each(function(){
+                            const first=$(this).children("c").first();
+                            const raw=first.children("v").text();
+                            const label=first.attr("t")==="s"?(sharedStrings[Number(raw)]||""):first.find("is t").text()||raw;
+                            if(label.startsWith("Total")||label==="GRAND TOTAL")$(this).children("c").attr("s",boldStyleId);
+                        });
                     }
                 },
                 {extend:"print",text:"Print",title:"Aasari Wise Non-Tagged Consolidated Report",customize:function(win){
-                    const style=win.document.createElement("style"); style.textContent="table tbody tr:last-child td{font-weight:700!important}"; win.document.head.appendChild(style);
+                    const rows=$(win.document.body).find("table tbody tr");
+                    rows.each(function(){const label=$(this).children("td").first().text().trim();if(label.startsWith("Total")||label==="GRAND TOTAL")$(this).addClass("export-total-row");});
+                    const style=win.document.createElement("style"); style.textContent="table tbody tr.export-total-row td{font-weight:700!important}"; win.document.head.appendChild(style);
                 }}
             ]
         });
@@ -120,13 +134,33 @@
                 const payload=await response.json();
                 if(!response.ok)throw new Error(payload.detail||JSON.stringify(payload));
                 table.clear();
-                (payload.rows||[]).forEach(row=>table.row.add([
-                    safe(row.subProduct),safe(row.supplierAasariPcs),safe(row.supplierAasariWeight),
-                    safe(row.oldPcs),safe(row.oldWeight),safe(row.totalPcs),safe(row.totalWeight)
-                ]));
+                let currentProduct=null;
+                let productTotal=null;
+                function addProductTotal(){
+                    if(!productTotal)return;
+                    table.row.add([
+                        `<strong>Total — ${safe(currentProduct)}</strong>`,"",
+                        `<strong>${productTotal.supplierAasariPcs}</strong>`,`<strong>${productTotal.supplierAasariWeight.toFixed(3)}</strong>`,
+                        `<strong>${productTotal.oldPcs}</strong>`,`<strong>${productTotal.oldWeight.toFixed(3)}</strong>`,
+                        `<strong>${productTotal.totalPcs}</strong>`,`<strong>${productTotal.totalWeight.toFixed(3)}</strong>`
+                    ]);
+                }
+                (payload.rows||[]).forEach(row=>{
+                    if(currentProduct!==row.product){
+                        addProductTotal();
+                        currentProduct=row.product;
+                        productTotal={supplierAasariPcs:0,supplierAasariWeight:0,oldPcs:0,oldWeight:0,totalPcs:0,totalWeight:0};
+                    }
+                    table.row.add([
+                        safe(row.product),safe(row.subProduct),safe(row.supplierAasariPcs),safe(row.supplierAasariWeight),
+                        safe(row.oldPcs),safe(row.oldWeight),safe(row.totalPcs),safe(row.totalWeight)
+                    ]);
+                    for(const key of Object.keys(productTotal)) productTotal[key]+=Number(row[key]||0);
+                });
+                addProductTotal();
                 const totals=payload.totals||{};
                 table.row.add([
-                    "<strong>TOTAL</strong>",`<strong>${safe(totals.supplierAasariPcs??0)}</strong>`,`<strong>${safe(totals.supplierAasariWeight??"0.000")}</strong>`,
+                    "<strong>GRAND TOTAL</strong>","",`<strong>${safe(totals.supplierAasariPcs??0)}</strong>`,`<strong>${safe(totals.supplierAasariWeight??"0.000")}</strong>`,
                     `<strong>${safe(totals.oldPcs??0)}</strong>`,`<strong>${safe(totals.oldWeight??"0.000")}</strong>`,
                     `<strong>${safe(totals.totalPcs??0)}</strong>`,`<strong>${safe(totals.totalWeight??"0.000")}</strong>`
                 ]);

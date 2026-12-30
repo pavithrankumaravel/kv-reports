@@ -762,24 +762,24 @@ class AasariNonTaggedConsolidatedReportAPI(APIView):
                 cursor.execute(f"""
                     ;WITH SupplierTotals AS
                     (
-                        SELECT SubProduct,
+                        SELECT Product, SubProduct,
                                SUM(CAST(COALESCE(PcsDifference, ABS(COALESCE(LotPcs, 0) - COALESCE(Pcs, 0))) AS BIGINT)) AS Pcs,
                                SUM(ABS({supplier_difference})) AS Weight
                         FROM CustomReport.dbo.NonTagged
                         WHERE FromLotDate <= %s
                           AND ABS({supplier_difference}) >= %s
-                        GROUP BY SubProduct
+                        GROUP BY Product, SubProduct
                     ),
                     AasariDifferenceTotals AS
                     (
-                        SELECT SubProduct,
+                        SELECT Product, SubProduct,
                                ABS(SUM(CAST(COALESCE(AasariTaggingPcs, 0) AS BIGINT))
                                    - SUM(CAST(COALESCE(AasariReciptPcs, 0) AS BIGINT))) AS Pcs,
                                ABS(SUM(COALESCE(AasariTaggingWeight, 0))
                                    - SUM(COALESCE(AasariReciptWeight, 0))) AS Weight
                         FROM CustomReport.dbo.AasariWiseNonTagged
                         WHERE DelievaryDate <= %s
-                        GROUP BY SubProduct
+                        GROUP BY Product, SubProduct
                     ),
                     AasariRanked AS
                     (
@@ -793,12 +793,12 @@ class AasariNonTaggedConsolidatedReportAPI(APIView):
                     ),
                     AasariTotals AS
                     (
-                        SELECT SubProduct,
+                        SELECT Product, SubProduct,
                                SUM(CAST(ClosingPcs AS BIGINT)) AS Pcs,
                                SUM(ClosingWeight) AS Weight
                         FROM AasariRanked
                         WHERE RowNumber = 1
-                        GROUP BY SubProduct
+                        GROUP BY Product, SubProduct
                     ),
                     CoinDollarRanked AS
                     (
@@ -812,29 +812,32 @@ class AasariNonTaggedConsolidatedReportAPI(APIView):
                     ),
                     CoinDollarTotals AS
                     (
-                        SELECT SubProduct,
+                        SELECT Product, SubProduct,
                                SUM(CAST(ClosingPcs AS BIGINT)) AS Pcs,
                                SUM(ClosingWeight) AS Weight
                         FROM CoinDollarRanked
                         WHERE RowNumber = 1
-                        GROUP BY SubProduct
+                        GROUP BY Product, SubProduct
                     )
-                    SELECT N'Supplier' AS SourceName, SubProduct, Pcs, Weight FROM SupplierTotals
+                    SELECT N'Supplier' AS SourceName, Product, SubProduct, Pcs, Weight FROM SupplierTotals
                     UNION ALL
-                    SELECT N'AasariDifference' AS SourceName, SubProduct, Pcs, Weight FROM AasariDifferenceTotals
+                    SELECT N'AasariDifference' AS SourceName, Product, SubProduct, Pcs, Weight FROM AasariDifferenceTotals
                     UNION ALL
-                    SELECT N'Total' AS SourceName, SubProduct, Pcs, Weight FROM AasariTotals
+                    SELECT N'Total' AS SourceName, Product, SubProduct, Pcs, Weight FROM AasariTotals
                     UNION ALL
-                    SELECT N'Total' AS SourceName, SubProduct, Pcs, Weight FROM CoinDollarTotals
+                    SELECT N'Total' AS SourceName, Product, SubProduct, Pcs, Weight FROM CoinDollarTotals
                 """, [as_on_date, self.minimum_supplier_weight, as_on_date, as_on_date, as_on_date])
                 source_rows = cursor.fetchall()
         except DatabaseError:
             return Response({"detail": "Could not build the Aasari Wise Non-Tagged Consolidated Report. Check that the source tables exist and review the server log."}, status=503)
 
         grouped = {}
-        for source, raw_sub_product, pcs, weight in source_rows:
+        for source, raw_product, raw_sub_product, pcs, weight in source_rows:
+            product = (raw_product or "").strip() or "Unspecified Product"
             sub_product = (raw_sub_product or "").strip() or "Unspecified SubProduct"
-            item = grouped.setdefault(sub_product, {
+            key = (product, sub_product)
+            item = grouped.setdefault(key, {
+                "product": product,
                 "subProduct": sub_product,
                 "supplierAasariPcs": 0,
                 "supplierAasariWeight": Decimal("0.000"),
@@ -863,11 +866,12 @@ class AasariNonTaggedConsolidatedReportAPI(APIView):
             "totalPcs": 0,
             "totalWeight": Decimal("0.000"),
         }
-        for sub_product in sorted(grouped, key=str.casefold):
-            item = grouped[sub_product]
+        for product, sub_product in sorted(grouped, key=lambda key: (key[0].casefold(), key[1].casefold())):
+            item = grouped[(product, sub_product)]
             old_pcs = abs(item["totalPcs"] - item["supplierAasariPcs"])
             old_weight = abs(item["totalWeight"] - item["supplierAasariWeight"])
             result_rows.append({
+                "product": product,
                 "subProduct": sub_product,
                 "supplierAasariPcs": item["supplierAasariPcs"],
                 "supplierAasariWeight": format_weight(item["supplierAasariWeight"]),
