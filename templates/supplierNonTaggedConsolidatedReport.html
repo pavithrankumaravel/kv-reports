@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     {% load static %}
     <link href="{% static 'img/k.svg' %}" rel="icon">
-    <title>Kumaravilas | Supplier Wise Non-Tagged Consolidated Report</title>
+    <title>Kumaravilas | Supplierwise Non-Tagged Consolidated Report</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.datatables.net/1.13.8/css/jquery.dataTables.min.css" rel="stylesheet">
     <link href="https://cdn.datatables.net/buttons/2.4.2/css/buttons.dataTables.min.css" rel="stylesheet">
@@ -34,7 +34,7 @@
         #consolidatedTable thead th { background:#f4f6f9; color:#344155; }
         #consolidatedTable td:last-child, #consolidatedTable th:last-child { text-align:right; }
         #consolidatedTable tr.category-row td { background:#f8f3e8; color:#855c17; font-weight:800; }
-        #consolidatedTable tr.subtotal-row td { background:#fafafa; font-weight:750; }
+        #consolidatedTable tr.subtotal-row td { background:#fafafa; font-weight:750; text-align:center; }
         #consolidatedTable tr.grand-total-row td { background:#1d2a3b; color:#fff; font-weight:800; }
         .dataTables_wrapper .dataTables_length, .dataTables_wrapper .dataTables_filter,
         .dataTables_wrapper .dataTables_info, .dataTables_wrapper .dataTables_paginate { color:var(--nt-muted); font-size:12px; }
@@ -50,7 +50,7 @@
     <header class="nt-shell nt-header">
         <div>
             <p class="nt-kicker">KV Reports · Supplier records</p>
-            <h1>Supplier Wise Non-Tagged Consolidated Report</h1>
+            <h1>Supplierwise Non-Tagged Consolidated Report</h1>
             <p>Supplier and sub-product totals grouped by product category.</p>
         </div>
         <a class="btn btn-outline-danger" href="/logout/?scope=supplier-non-tagged">Log Out</a>
@@ -64,6 +64,10 @@
             </div>
             <div class="nt-card-body">
                 <div class="nt-filters mb-4" aria-label="Report date filters">
+                    <div class="nt-field"><label>Report Method</label><div class="btn-group" role="tablist" aria-label="Report method">
+                        <button class="btn btn-nt-primary" type="button" id="method1Tab" role="tab" aria-selected="true">Method 1</button>
+                        <button class="btn btn-outline-secondary" type="button" id="method2Tab" role="tab" aria-selected="false">Method 2</button>
+                    </div></div>
                     <div class="nt-field"><label for="fromDate">From Date</label><input class="form-control" type="date" id="fromDate"></div>
                     <div class="nt-field"><label for="toDate">To Date</label><input class="form-control" type="date" id="toDate"></div>
                     <div class="nt-actions"><button class="btn btn-nt-primary" type="button" id="applyFilters">Search</button><button class="btn btn-outline-secondary" type="button" id="clearFilters">Clear</button></div>
@@ -71,8 +75,11 @@
                 </div>
                 <div class="table-responsive">
                     <table id="consolidatedTable" class="display table table-bordered align-middle">
-                        <thead><tr><th>Supplier Name</th><th>Product</th><th>Non-Tagged WT (g)</th></tr></thead>
+                        <thead><tr><th>Supplier Name</th><th>SubProduct</th><th>Pcs</th><th>Non-Tagged WT (g)</th></tr></thead>
                         <tbody></tbody>
+                    </table>
+                    <table id="method2Table" class="display table table-bordered align-middle">
+                        <thead><tr><th>Company Name</th><th>Supplier Name</th><th>Product</th><th>SubProduct</th><th>Pcs</th><th>Weight</th></tr></thead><tbody></tbody>
                     </table>
                 </div>
             </div>
@@ -90,16 +97,21 @@
     <script>
         const apiUrl = JSON.parse(document.getElementById("consolidated-api-url").textContent);
         const status = document.getElementById("reportStatus");
+        let selectedMethod = "1";
+        const method2Table = $("#method2Table").DataTable({ordering:false,pageLength:25,lengthMenu:[10,25,50,100],dom:'<"top"lBf>rt<"bottom"ip><"clear">',buttons:[{extend:"excelHtml5",text:"Excel",title:"Supplier Wise Non-Tagged Report - Method 2"},{extend:"print",text:"Print",title:"Supplier Wise Non-Tagged Report - Method 2"}]});
+        document.getElementById("method2Table_wrapper").style.display="none";
         const table = $("#consolidatedTable").DataTable({
             ordering: false,
             pageLength: 25,
             lengthMenu: [10, 25, 50, 100],
             dom: '<"top"lBf>rt<"bottom"ip><"clear">',
             createdRow: function(row) {
-                const firstCell = row.cells[0]?.textContent || "";
-                if (firstCell.startsWith("Total — ")) row.classList.add("subtotal-row");
-                else if (firstCell === "Grand Total") row.classList.add("grand-total-row");
-                else if (row.cells[1]?.textContent === "" && row.cells[2]?.textContent === "" && firstCell) row.classList.add("category-row");
+                const label = row.cells[0]?.textContent.trim() || "";
+                if (label.startsWith("Total ") || label === "Grand Total") {
+                    row.classList.add(label === "Grand Total" ? "grand-total-row" : "subtotal-row");
+                    row.cells[0].colSpan = 2;
+                    if (row.cells[1]) row.cells[1].style.display = "none";
+                } else if (row.cells[1]?.textContent === "" && row.cells[2]?.textContent === "" && label) row.classList.add("category-row");
             },
             buttons: [
                 {
@@ -139,7 +151,7 @@
                                 firstValue = firstCell.attr("t") === "s"
                                     ? (sharedStrings[Number(rawValue)] || "") : rawValue;
                             }
-                            if (firstValue === "Grand Total" || firstValue.startsWith("Total — ")) {
+                            if (firstValue === "Grand Total" || firstValue.startsWith("Total ")) {
                                 cells.attr("s", boldStyleId);
                             }
                         });
@@ -155,8 +167,12 @@
                         win.document.head.appendChild(style);
                         $(win.document.body).find("table tbody tr").each(function() {
                             const firstValue = $(this).children("td").first().text().trim();
-                            if (firstValue === "Grand Total") $(this).addClass("grand-total-row");
-                            else if (firstValue.startsWith("Total — ")) $(this).addClass("subtotal-row");
+                            if (firstValue === "Grand Total" || firstValue.startsWith("Total ")) {
+                                $(this).addClass(firstValue === "Grand Total" ? "grand-total-row" : "subtotal-row");
+                                const cells = $(this).children("td");
+                                cells.first().attr("colspan", 2);
+                                cells.eq(1).hide();
+                            }
                         });
                     }
                 }
@@ -172,6 +188,8 @@
         async function loadReport() {
             status.textContent = "Loading report…";
             const query = new URLSearchParams();
+            const method = selectedMethod;
+            query.set("method", method);
             const fromDate = document.getElementById("fromDate").value;
             const toDate = document.getElementById("toDate").value;
             if (fromDate) query.set("fromDate", fromDate);
@@ -180,15 +198,27 @@
                 const response = await fetch(`${apiUrl}?${query.toString()}`, {headers: {"Accept": "application/json"}});
                 const payload = await response.json();
                 if (!response.ok) throw new Error(payload.detail || "Could not load the report.");
+                if (method === "2") {
+                    document.getElementById("consolidatedTable_wrapper").style.display="none";
+                    document.getElementById("method2Table_wrapper").style.display="";
+                    method2Table.clear();
+                    (payload.rows||[]).forEach(row=>method2Table.row.add([safe(row.companyName),safe(row.supplier),safe(row.product),safe(row.subProduct),safe(row.pcs),safe(row.weight)]));
+                    method2Table.draw();
+                    method2Table.columns.adjust();
+                    status.textContent=`${(payload.rows||[]).length} company/supplier/product rows.`;
+                    return;
+                }
+                document.getElementById("method2Table_wrapper").style.display="none";
+                document.getElementById("consolidatedTable_wrapper").style.display="";
                 table.clear();
                 (payload.groups || []).forEach(group => {
-                    table.row.add([`<strong>${safe(group.product)}</strong>`, "", ""]);
+                    table.row.add([`<strong>${safe(group.product)}</strong>`, "", "", ""]);
                     (group.items || []).forEach(item => {
-                        table.row.add([safe(item.supplier), safe(item.subProduct), safe(item.weight)]);
+                        table.row.add([safe(item.supplier), safe(item.subProduct), safe(item.pcs), safe(item.weight)]);
                     });
-                    table.row.add([`<strong>Total — ${safe(group.product)}</strong>`, "", `<strong>${safe(group.totalWeight)}</strong>`]);
+                    table.row.add([`<strong style='text-align: center;'>Total ${safe(group.product)}</strong>`, "", `<strong>${safe(group.totalPcs)}</strong>`, `<strong>${safe(group.totalWeight)}</strong>`]);
                 });
-                table.row.add(["<strong>Grand Total</strong>", "", `<strong>${safe(payload.grandTotal || "0.000")}</strong>`]);
+                table.row.add(["<strong style='text-align: center;'>Grand Total</strong>", "", `<strong>${safe(payload.grandTotalPcs || 0)}</strong>`, `<strong>${safe(payload.grandTotal || "0.000")}</strong>`]);
                 table.draw();
                 status.textContent = `${(payload.groups || []).reduce((count, group) => count + group.items.length, 0)} qualifying supplier/product row(s).`;
             } catch (error) {
@@ -198,6 +228,22 @@
         }
 
         document.getElementById("applyFilters").addEventListener("click", loadReport);
+        document.getElementById("method1Tab").addEventListener("click", () => {
+            selectedMethod="1";
+            document.getElementById("method1Tab").className="btn btn-nt-primary";
+            document.getElementById("method1Tab").setAttribute("aria-selected","true");
+            document.getElementById("method2Tab").className="btn btn-outline-secondary";
+            document.getElementById("method2Tab").setAttribute("aria-selected","false");
+            loadReport();
+        });
+        document.getElementById("method2Tab").addEventListener("click", () => {
+            selectedMethod="2";
+            document.getElementById("method2Tab").className="btn btn-nt-primary";
+            document.getElementById("method2Tab").setAttribute("aria-selected","true");
+            document.getElementById("method1Tab").className="btn btn-outline-secondary";
+            document.getElementById("method1Tab").setAttribute("aria-selected","false");
+            loadReport();
+        });
         document.getElementById("clearFilters").addEventListener("click", () => {
             document.getElementById("fromDate").value = "";
             document.getElementById("toDate").value = "";

@@ -990,6 +990,10 @@ def login_view(request):
             "name": "Supplier Wise Non-Tagged Consolidated Report",
             "description": "Sign in to review consolidated supplier non-tagged weights.",
         },
+        reverse("nonTaggedItemMonthWise"): {
+            "name": "Non-Tagged Item Month Wise",
+            "description": "Sign in to review monthly supplier non-tagged items and weights.",
+        },
         reverse("aasariNonTaggedFormReport"): {
             "name": "Aasari Wise Non-Tagged Form & Report",
             "description": "Sign in to manage Aasari receipt, tagging, and balance records.",
@@ -1011,6 +1015,7 @@ def login_view(request):
     is_non_tag_supplier_login = destination_path in {
         reverse("nonTaggedFormReport"),
         reverse("supplierNonTaggedConsolidatedReport"),
+        reverse("nonTaggedItemMonthWise"),
     }
     is_aasari_non_tagged_login = destination_path == reverse("aasariNonTaggedFormReport")
     is_aasari_consolidated_login = destination_path == reverse("aasariNonTaggedConsolidatedReport")
@@ -1461,6 +1466,13 @@ def supplierNonTaggedConsolidatedReport(request):
     return render(request, "supplierNonTaggedConsolidatedReport.html", {
         "apiUrl": reverse("nonTaggedConsolidatedApi"),
     })
+
+
+def nonTaggedItemMonthWise(request):
+    auth = request.session.get("supplierNonTaggedAuth", {})
+    if not auth.get("username") or auth.get("loginAdmin") != "NonTagSupplier":
+        return redirect_to_login(request.get_full_path(), login_url=reverse("login"))
+    return render(request, "nonTaggedItemMonthWise.html", {"apiUrl": reverse("nonTaggedMonthWiseApi")})
 
 
 def aasariNonTaggedFormReport(request):

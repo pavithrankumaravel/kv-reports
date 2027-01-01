@@ -243,6 +243,7 @@ class NonTaggedReportFilterSerializer(serializers.Serializer):
     fromLotDate = serializers.DateField(required=False, input_formats=["%Y-%m-%d"])
     toLotDate = serializers.DateField(required=False, input_formats=["%Y-%m-%d"])
     supplier = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    companyName = serializers.CharField(required=False, allow_blank=True, max_length=100)
     product = serializers.CharField(required=False, allow_blank=True, max_length=100)
     subProduct = serializers.CharField(required=False, allow_blank=True, max_length=150)
 
@@ -255,7 +256,7 @@ class NonTaggedReportFilterSerializer(serializers.Serializer):
             raise serializers.ValidationError({"toDate": "To Date must be on or after From Date."})
         if from_lot_date and to_lot_date and from_lot_date > to_lot_date:
             raise serializers.ValidationError({"toLotDate": "To Lot Date must be on or after From Lot Date."})
-        for field_name in ("supplier", "product", "subProduct"):
+        for field_name in ("supplier", "companyName", "product", "subProduct"):
             if field_name in attrs:
                 attrs[field_name] = attrs[field_name].strip()
         return attrs

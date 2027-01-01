@@ -546,8 +546,12 @@ class NonTaggedAPI(APIView):
         if filter_values.get("toLotDate"):
             conditions.append("ToLotDate <= %s")
             params.append(filter_values["toLotDate"])
+        if filter_values.get("companyName"):
+            conditions.append("CompanyName = %s")
+            params.append(filter_values["companyName"])
         for query_name, column_name in (
             ("supplier", "SupplierOrAasari"),
+            ("companyName", "CompanyName"),
             ("product", "Product"),
             ("subProduct", "SubProduct"),
         ):
@@ -674,6 +678,9 @@ class NonTaggedConsolidatedReportAPI(APIView):
         conditions = [f"ABS({difference}) >= %s"]
         params = [self.minimum_weight]
         values = filters.validated_data
+        method = request.query_params.get("method", "1")
+        if method not in {"1", "2"}:
+            return Response({"detail": "Method must be 1 or 2."}, status=400)
         if values.get("fromDate"):
             conditions.append("DelievaryDate >= %s")
             params.append(values["fromDate"])
@@ -682,6 +689,7 @@ class NonTaggedConsolidatedReportAPI(APIView):
             params.append(values["toDate"])
         for query_name, column_name in (
             ("supplier", "SupplierOrAasari"),
+            ("companyName", "CompanyName"),
             ("product", "Product"),
             ("subProduct", "SubProduct"),
         ):
@@ -689,11 +697,35 @@ class NonTaggedConsolidatedReportAPI(APIView):
             if value:
                 conditions.append(f"{column_name} = %s")
                 params.append(value)
+        if method == "2":
+            try:
+                with connections["custom_report"].cursor() as cursor:
+                    cursor.execute(f"""
+                        SELECT CompanyName, SupplierOrAasari, Product, SubProduct,
+                               SUM(CAST(COALESCE(PcsDifference, ABS(COALESCE(LotPcs, 0) - COALESCE(Pcs, 0))) AS BIGINT)) AS Pcs,
+                               SUM(ABS({difference})) AS Weight
+                        FROM {self.table_name}
+                        WHERE {" AND ".join(conditions)}
+                        GROUP BY CompanyName, SupplierOrAasari, Product, SubProduct
+                        ORDER BY CompanyName, SupplierOrAasari, Product, SubProduct
+                    """, params)
+                    method2_rows = cursor.fetchall()
+            except DatabaseError:
+                return Response({"detail": "Could not build the Method 2 consolidated report. Check the server log."}, status=503)
+            return Response({"method": "2", "rows": [{
+                "companyName": (company or "").strip(),
+                "supplier": (supplier or "").strip(),
+                "product": (product or "").strip(),
+                "subProduct": (sub_product or "").strip(),
+                "pcs": int(pcs or 0),
+                "weight": format(pcs_weight.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP), ".3f"),
+            } for company, supplier, product, sub_product, pcs, pcs_weight in method2_rows]})
 
         try:
             with connections["custom_report"].cursor() as cursor:
                 cursor.execute(f"""
                     SELECT Product, SupplierOrAasari, SubProduct,
+                           SUM(CAST(COALESCE(PcsDifference, ABS(COALESCE(LotPcs, 0) - COALESCE(Pcs, 0))) AS BIGINT)) AS NonTaggedPcs,
                            SUM(ABS({difference})) AS NonTaggedWeight
                     FROM {self.table_name}
                     WHERE {" AND ".join(conditions)}
@@ -706,16 +738,20 @@ class NonTaggedConsolidatedReportAPI(APIView):
 
         groups = {}
         grand_total = Decimal("0.000")
-        for product, supplier, sub_product, weight in rows:
+        grand_total_pcs = 0
+        for product, supplier, sub_product, pcs, weight in rows:
             product_name = (product or "").strip() or "Unspecified Product"
             item = {
                 "supplier": (supplier or "").strip(),
                 "subProduct": (sub_product or "").strip(),
+                "pcs": int(pcs or 0),
                 "weight": weight,
             }
-            group = groups.setdefault(product_name, {"product": product_name, "items": [], "total": Decimal("0.000")})
+            group = groups.setdefault(product_name, {"product": product_name, "items": [], "totalPcs": 0, "total": Decimal("0.000")})
             group["items"].append(item)
+            group["totalPcs"] += item["pcs"]
             group["total"] += weight
+            grand_total_pcs += item["pcs"]
             grand_total += weight
 
         def format_weight(value):
@@ -724,6 +760,7 @@ class NonTaggedConsolidatedReportAPI(APIView):
         response_groups = [{
             "product": group["product"],
             "items": [{**item, "weight": format_weight(item["weight"])} for item in group["items"]],
+            "totalPcs": group["totalPcs"],
             "totalWeight": format_weight(group["total"]),
         } for group in groups.values()]
         return Response({
@@ -731,8 +768,67 @@ class NonTaggedConsolidatedReportAPI(APIView):
             "toDate": values.get("toDate"),
             "minimumWeight": format_weight(self.minimum_weight),
             "groups": response_groups,
+            "grandTotalPcs": grand_total_pcs,
             "grandTotal": format_weight(grand_total),
         })
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class NonTaggedMonthWiseReportAPI(APIView):
+    permission_classes = [AllowAny]
+    table_name = "CustomReport.dbo.NonTagged"
+
+    def get(self, request):
+        auth = request.session.get("supplierNonTaggedAuth", {})
+        if not auth.get("username"):
+            return Response({"detail": "Authentication required."}, status=401)
+        if auth.get("loginAdmin") != "NonTagSupplier":
+            return Response({"detail": "This account is not authorized for Supplier Non-Tagged records."}, status=403)
+        filters = NonTaggedReportFilterSerializer(data=request.query_params)
+        if not filters.is_valid():
+            return Response(filters.errors, status=400)
+        values = filters.validated_data
+        pcs_difference_sql = "ABS(COALESCE(LotPcs, 0) - COALESCE(Pcs, 0))"
+        weight_difference_sql = "ABS(COALESCE(LotWeight, 0) - COALESCE(GrsWt, 0))"
+        month_date_sql = "COALESCE(FromLotDate, DelievaryDate)"
+        conditions = [
+            f"{month_date_sql} IS NOT NULL",
+            f"{pcs_difference_sql} <> 0",
+        ]
+        params = []
+        if values.get("fromDate"):
+            conditions.append(f"{month_date_sql} >= %s")
+            params.append(values["fromDate"])
+        if values.get("toDate"):
+            conditions.append(f"{month_date_sql} <= %s")
+            params.append(values["toDate"])
+        try:
+            with connections["custom_report"].cursor() as cursor:
+                cursor.execute(f"""
+                    SELECT YEAR({month_date_sql}), MONTH({month_date_sql}), SupplierOrAasari, SubProduct,
+                           SUM(CAST({pcs_difference_sql} AS BIGINT)),
+                           SUM({weight_difference_sql})
+                    FROM {self.table_name}
+                    WHERE {' AND '.join(conditions)}
+                    GROUP BY YEAR({month_date_sql}), MONTH({month_date_sql}), SupplierOrAasari, SubProduct
+                    ORDER BY YEAR({month_date_sql}), MONTH({month_date_sql}), SupplierOrAasari, SubProduct
+                """, params)
+                records = cursor.fetchall()
+        except DatabaseError:
+            return Response({"detail": "Could not load the month-wise report. Check the server log."}, status=503)
+        month_names = ("", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+        months = {}
+        grand_pcs, grand_weight = 0, Decimal("0.000")
+        for year, month, supplier, sub_product, pcs, weight in records:
+            key = f"{year:04d}-{month:02d}"
+            bucket = months.setdefault(key, {"month": f"{month_names[month]} {year}", "items": [], "totalPcs": 0, "totalWeight": Decimal("0.000")})
+            pcs, weight = int(pcs or 0), Decimal(str(weight or 0))
+            bucket["items"].append({"supplier": (supplier or "").strip(), "subProduct": (sub_product or "").strip(), "pcs": pcs, "weight": format(weight.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP), ".3f")})
+            bucket["totalPcs"] += pcs
+            bucket["totalWeight"] += weight
+            grand_pcs += pcs
+            grand_weight += weight
+        return Response({"months": [{**bucket, "totalWeight": format(bucket["totalWeight"].quantize(Decimal("0.001"), rounding=ROUND_HALF_UP), ".3f")} for bucket in months.values()], "grandTotalPcs": grand_pcs, "grandTotalWeight": format(grand_weight.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP), ".3f")})
 
 
 @method_decorator(csrf_protect, name="dispatch")
