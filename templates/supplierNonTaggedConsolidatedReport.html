@@ -111,7 +111,15 @@
                     row.classList.add(label === "Grand Total" ? "grand-total-row" : "subtotal-row");
                     row.cells[0].colSpan = 2;
                     if (row.cells[1]) row.cells[1].style.display = "none";
-                } else if (row.cells[1]?.textContent === "" && row.cells[2]?.textContent === "" && label) row.classList.add("category-row");
+                } else if (row.cells[1]?.textContent === "" && row.cells[2]?.textContent === "" && row.cells[3]?.textContent === "" && label) {
+                    row.classList.add("category-row");
+                    const productCell = document.createElement("td");
+                    productCell.colSpan = 4;
+                    productCell.textContent = label;
+                    productCell.style.textAlign = "center";
+                    productCell.style.fontWeight = "800";
+                    row.replaceChildren(productCell);
+                }
             },
             buttons: [
                 {

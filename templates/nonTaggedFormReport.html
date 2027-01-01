@@ -284,6 +284,11 @@
         document.getElementById("cancelEdit").addEventListener("click", () => form.reset());
 
         form.addEventListener("keydown", event => {
+            if (event.altKey && event.key.toLowerCase() === "s") {
+                event.preventDefault();
+                document.getElementById("saveRecord").click();
+                return;
+            }
             if (event.key !== "Enter") return;
             event.preventDefault();
             const focused = document.activeElement;

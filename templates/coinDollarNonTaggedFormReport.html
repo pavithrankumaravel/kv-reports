@@ -201,6 +201,37 @@
             status.className=""; status.textContent="";
         },0));
         document.getElementById("cancelEdit").addEventListener("click",()=>form.reset());
+        form.addEventListener("keydown", event => {
+            if (event.altKey && event.key.toLowerCase() === "s") {
+                event.preventDefault();
+                document.getElementById("saveRecord").click();
+                return;
+            }
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            const focused = document.activeElement;
+            const saveButton = document.getElementById("saveRecord");
+            const clearButton = form.querySelector("button[type='reset']");
+            const cancelButton = document.getElementById("cancelEdit");
+            if (focused === saveButton) {
+                saveButton.click();
+                return;
+            }
+            if (focused === clearButton) {
+                clearButton.click();
+                return;
+            }
+            if (focused === cancelButton) {
+                cancelButton.click();
+                return;
+            }
+            const navigable = [...form.querySelectorAll(
+                "input:not([type='hidden']), select, textarea, button[type='submit'], button[type='reset'], button#cancelEdit"
+            )].filter(element => !element.disabled && element.offsetParent !== null);
+            const next = navigable[navigable.indexOf(focused) + 1];
+            if (next) next.focus();
+        });
+
         form.addEventListener("submit",async event=>{
             event.preventDefault();
             const recordId=document.getElementById("recordId").value;
